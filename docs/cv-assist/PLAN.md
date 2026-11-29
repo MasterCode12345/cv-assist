@@ -1,0 +1,744 @@
+# cv-assist — Kế hoạch triển khai
+
+> **Trạng thái: đã duyệt ngày 2026-11-29.**
+> Yêu cầu gốc: [SPEC.md](SPEC.md), gồm mục 1–9 và mục 10 "Điều chỉnh: dự án độc lập". Khi có mâu thuẫn, mục 10 được ưu tiên.
+> Những chỗ plan này đi khác hoặc bổ sung so với SPEC được gom ở [§11](#11-thay-đổi-và-bổ-sung-so-với-spec). Các câu hỏi ở [§12](#12-câu-hỏi-cần-anhchị-trả-lời) đã có câu trả lời.
+
+## Quyết định khi duyệt (2026-11-29)
+
+- **Q1:** dùng `unpdf`.
+- **Q2:** dùng API key của một Google Cloud project có bật thanh toán. **Khi chưa có key trả phí thì chỉ test bằng CV giả trong `fixtures/`, tuyệt đối không dùng CV thật.** Quy định này phải ghi trong README và INTEGRATION.md.
+- **Q3–Q8:** theo phương án mặc định.
+- **§11:** đồng ý cả 12 điểm.
+- **Git:**
+  - commit đầu tiên chỉ gồm `docs/` và `.gitignore`, message `docs: add cv-assist spec and plan`;
+  - từ Phase 0 trở đi, xong mỗi phase thì dừng lại, chỉ commit khi anh/chị nói "commit" và dùng đúng message đã đề xuất;
+  - không tự push.
+- **Cổng:** web 3001 và Postgres 5433 đặt trong `.env` (`WEB_PORT`, `POSTGRES_PORT`) để đổi được.
+- **`.env.example`:** có dòng nhắc đặt ngân sách và cảnh báo chi phí trong Google Cloud Billing.
+
+## Tiến độ
+
+- [ ] Phase 0: khung monorepo, docker compose, UI tĩnh
+- [ ] Phase 1: nền tảng backend (provider, schema, prompts, bảng, rate limit, /skills, /improve-text)
+- [ ] Phase 2: AI hỗ trợ tạo CV (/draft, /summary, /rewrite-bullets và UI gợi ý)
+- [ ] Phase 3: Up CV có sẵn bằng LLM (/parse, fixtures, màn xem lại; lỗi a, b, c)
+- [ ] Phase 4: Kiểm tra CV và ngôn ngữ CV (/review, vi/en; lỗi d, e)
+- [ ] Phase 5: đo lường, eval, tài liệu bàn giao
+- [ ] Phase 6 (sau): so CV với JD
+
+---
+
+## 1. Hiện trạng
+
+### 1.1 Repo
+
+- `cv-assist/` là thư mục mới. Đã chạy `git init` (nhánh `main`), chưa có commit nào. Hiện chỉ có `docs/cv-assist/SPEC.md` và file này.
+- Không có mã nguồn vnejob. Vì vậy không có model CV, bộ bóc tách, xác thực hay migration nào để kế thừa. Plan này thiết kế mới toàn bộ. Bảng "map schema hiện có sang Zod" ở mục 9.3 của SPEC được thay bằng bản thiết kế schema ([§3](#3-thiết-kế-schema-cv-packagescv-schema)). Phần map sang dữ liệu thật của vnejob sẽ nằm trong `INTEGRATION.md`.
+- Mục 1 của SPEC (màn hình và lỗi a–e trên site vnejob) là đặc tả để bản demo mô phỏng và để fixtures tái hiện lỗi.
+
+### 1.2 Môi trường máy (kiểm tra ngày 2026-11-29)
+
+| Công cụ | Phiên bản / trạng thái | Ghi chú |
+|---|---|---|
+| Node.js | 22.22.2 (qua nvm) | Đạt yêu cầu của `ai` (>=22), `vitest` (^22.12), `eslint` (^22.13). Repo sẽ có `.nvmrc` = 22. |
+| npm | 10.9.7 | Có hỗ trợ workspaces. |
+| Docker / Compose | 28.5.1 / v2.40.2 (Docker Desktop, arm64) | Daemon đang chạy. |
+| git | 2.49.0 | |
+| Google Chrome | Có | Dùng chế độ headless để sinh fixture PDF và PNG. |
+| `textutil`, `zip` | Có (có sẵn trên macOS) | Dùng để sinh fixture DOCX. |
+| Cổng 5432 | Trống | Vẫn map Postgres ra **5433**, vì trên máy có bộ cài PostgreSQL 17 có thể được bật sau này. |
+| Cổng 3000 | **Đang bị một tiến trình node khác chiếm** | Web chạy cổng **3001**, api chạy **4000**. Cả hai đổi được qua env. |
+
+### 1.3 Phiên bản thư viện (npm registry, 2026-11-29)
+
+| Gói | Bản mới nhất | Sẽ dùng | Ghi chú |
+|---|---|---|---|
+| `ai` | 7.0.184 | ^7.0.184 | Đã đọc type definitions, xem §1.4. |
+| `@ai-sdk/google` / `openai` / `anthropic` | 4.0.128 / 4.0.125 / 4.0.111 | như cột trái | Cùng dùng provider spec V4 với `ai` 7. Key đọc từ `GOOGLE_GENERATIVE_AI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`. |
+| `zod` | 4.6.7 | ^4.6 | `ai` cần zod ^3.25.76 hoặc ^4.1.8; `zod-openapi` cần zod 4. |
+| `typescript` | 7.0.2 | **6.0.3** | `typescript-eslint` hiện chỉ hỗ trợ TS từ 4.8.4 đến dưới 6.1.0. Lên TS 7 khi `typescript-eslint` hỗ trợ. |
+| `next` / `react` | 16.4.6 / 19.3.1 | như cột trái | App Router. |
+| `tailwindcss` / CLI `shadcn` | 4.3.5 / 4.23.1 | như cột trái | |
+| `express` / `multer` | 5.3.0 / 2.5.0 | như cột trái | Express 5 tự bắt lỗi của handler async. |
+| `drizzle-orm` / `drizzle-kit` / `pg` | 0.45.4 / 0.31.11 / 8.23.1 | như cột trái | |
+| `mammoth` | 1.13.0 | như cột trái | |
+| `vitest` | 5.1.2 | như cột trái | |
+| `eslint` / `eslint-config-next` | 10.x / 16.4.6 | như cột trái | `eslint-config-next` chạy được với eslint >=9. |
+| `zod-openapi` | 6.0.3 | như cột trái | Sinh OpenAPI từ `.meta()` có sẵn trong Zod 4, nên package schema không cần phụ thuộc thư viện OpenAPI nào. |
+| Image Postgres | `pgvector/pgvector` có tag pg14 đến pg19 | `pg18` | Chọn bản ổn định đã ra lâu, thay vì pg19 mới nhất. |
+
+### 1.4 AI SDK v7: những gì đã kiểm tra trực tiếp trong `ai@7.0.184`
+
+- `Output.object({ schema })` dùng được, cùng với `Output.array`, `choice`, `json`, `text`. Truyền vào `generateText`/`streamText` qua tham số `output`.
+- `generateObject` và `streamObject` được đánh dấu `@deprecated Use generateText with an output setting instead`, nên không dùng.
+- Tham số `system` cũng đã deprecated và được thay bằng **`instructions`**. Mọi prompt sẽ dùng `instructions`.
+- Có tham số `timeout` (số mili giây hoặc `{ totalMs, stepMs }`) và `abortSignal`.
+- `streamText(...).pipeTextStreamToResponse(res)` dùng cho Express. Nếu cần stream dữ liệu có cấu trúc thì có `partialOutputStream`.
+- `usage.inputTokens` và `usage.outputTokens` dùng để ghi log.
+- Entry `ai/test` có `MockLanguageModelV4`, nên test không cần gọi mạng.
+
+### 1.5 Model mặc định đề xuất
+
+Model chỉ khai báo trong `.env.example`, không hardcode trong code. Theo [docs Gemini API](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash) hiện hành:
+
+- `CV_AI_MODEL=gemini-3.8-flash`: bản Flash ổn định mới nhất. Đọc được PDF và ảnh, hỗ trợ structured output, ngữ cảnh 1M token.
+- `CV_AI_MODEL_FAST=gemini-3.5-flash-lite`: thuộc [thế hệ trước](https://ai.google.dev/gemini-api/docs/whats-new-gemini-3.6), vẫn được hỗ trợ cho production; rẻ và nhanh.
+- Không chọn [`gemini-4-argon`](https://ai.google.dev/gemini-api/docs/models/gemini-4-argon). Đây là model suy luận cao cấp, thừa sức và đắt so với bài toán CV. Giá khuyến mãi của nó cũng hết hạn ngày 30/11/2026.
+- Nếu đổi provider: Anthropic dùng `claude-sonnet-5-5` và `claude-haiku-5-5`. Với OpenAI thì tra docs tại thời điểm cấu hình.
+- Phase 1 thêm script `npm run cv-ai:check`: gọi thử một request rất nhỏ để xác nhận key và tên model còn dùng được.
+
+---
+
+## 2. Kiến trúc
+
+```
+Trình duyệt (apps/web, React)
+   │  fetch /api/...  (cùng origin, không mang khóa nào)
+   ▼
+Next.js route handlers (BFF, chạy phía server)   ← gắn x-api-key và x-user-id
+   │  JSON / multipart / text stream
+   ▼
+apps/api (Express 5)   /api/cv-ai/*   /api/cv-drafts/* (chỉ cho demo)
+   ├─ auth → feature flag → validate Zod → rate limit → cache → LLM → ghi log
+   ├─ prompts/ + AI SDK  ──►  Gemini (mặc định) | OpenAI | Anthropic
+   └─ Drizzle  ──►  PostgreSQL 18 + pgvector (docker compose)
+
+packages/cv-schema: schema Zod dùng chung cho web, api và sau này cho vnejob
+```
+
+- **Khi vnejob tích hợp:** backend của vnejob thay vai trò BFF của Next.js. Backend đó gọi thẳng apps/api với `x-api-key` và truyền id người dùng vnejob qua `x-user-id`.
+- Chỉ apps/api giữ API key của provider LLM. Khóa dịch vụ (`x-api-key`) chỉ nằm trong env phía server của apps/web, không có tiền tố `NEXT_PUBLIC_`.
+
+---
+
+## 3. Thiết kế schema CV (packages/cv-schema)
+
+### 3.0 Nguyên tắc
+
+- **Tên trường theo JSON Resume** khi có trường tương đương. Trường mở rộng được ghi rõ là "mở rộng".
+- **Chỉ một `CvSchema` cho bản nháp.** Mọi trường chữ đều được phép rỗng, vì người dùng đang soạn dở. Tính đầy đủ và hợp lệ do /review chấm. Giới hạn độ dài và số phần tử khai báo ngay trong schema, nên vừa dùng để validate ở API, vừa làm `maxLength` cho form.
+- **Mỗi phần tử mảng có `id`** (UUID, client tạo). Id này dùng làm key React, để gộp dữ liệu khi Up CV, để hoàn tác và làm đường dẫn trường.
+- **Ngày tháng** có kiểu `PartialDate` nhận `"YYYY"`, `"YYYY-MM"` hoặc `"YYYY-MM-DD"`. Việc đang làm thì đặt `isCurrent: true` và để trống `endDate`.
+- **Số điện thoại** lưu theo E.164 (`+84…`). Bản xem trước định dạng theo ngôn ngữ CV: tiếng Việt hiện `0912 345 678`, tiếng Anh hiện `+84 912 345 678`.
+- **Schema đầu ra của LLM tách riêng.** Các schema này đơn giản hơn (không có id, không có regex, chuỗi được phép null) và nằm trong `apps/api` cạnh prompt. Code sẽ chuyển chúng sang `CvSchema` rồi chuẩn hóa. Lý do: structured output của các provider chỉ hỗ trợ một phần JSON Schema. Đây là schema nội bộ, không phải I/O của endpoint, nên không trái nguyên tắc "một nguồn schema".
+
+### 3.1 Gốc `Cv`
+
+| Trường | Kiểu | Ứng với tab/màn | JSON Resume | Ghi chú |
+|---|---|---|---|---|
+| `schemaVersion` | `1` | – | `meta.version` | Dùng cho migrate dữ liệu nháp sau này. |
+| `language` | `"vi" \| "en"` | Thiết lập trong trình soạn | mở rộng | Quyết định tiêu đề mục trong bản xem trước/PDF và ngôn ngữ đầu ra của AI. |
+| `template` | `"modern" \| "professional" \| "creative" \| "ats"` | Màn chọn mẫu | mở rộng | Lần lượt là Hiện đại, Chuyên nghiệp, Sáng tạo, Tiêu chuẩn ATS. |
+| `target` | `{ industry, specialization, yearsOfExperience }` | Màn định hướng | mở rộng | Đầu vào cho AI. `yearsOfExperience`: số nguyên 0–50. |
+| `basics` | `Basics` | Cá nhân | `basics` | §3.2 |
+| `work[]` | `Work` (tối đa 20 mục) | Kinh nghiệm | `work` | §3.3 |
+| `education[]` | `Education` (tối đa 10) | Học vấn | `education` | |
+| `skills[]` | `Skill` (tối đa 100) | Kỹ năng | `skills` (đổi dạng) | §3.5 |
+| `certificates[]` | `Certificate` (tối đa 30) | Chứng chỉ | `certificates` | |
+| `awards[]` | `Award` (tối đa 30) | Giải thưởng | `awards` | |
+| `projects[]` | `Project` (tối đa 20) | Dự án | `projects` | |
+| `activities[]` | `Activity` (tối đa 20) | Hoạt động | `volunteer` (đổi tên) | Gồm cả hoạt động ngoại khóa và tình nguyện. |
+| `interests[]` | `Interest` (tối đa 20) | Sở thích | `interests` | |
+
+### 3.2 `basics`: tab Cá nhân
+
+| Nhãn UI | Trường | Kiểu / ràng buộc | JSON Resume | Gửi cho LLM? |
+|---|---|---|---|---|
+| Họ và tên | `name` | chuỗi ≤ 100 | `basics.name` | Không |
+| Ngày sinh | `dateOfBirth` | `"YYYY-MM-DD"` hoặc rỗng | mở rộng | **Không bao giờ** |
+| Chức danh | `label` | ≤ 100 | `basics.label` | Có |
+| Giới tính | `gender` | `"male" \| "female" \| "other" \| null` | mở rộng | **Không bao giờ** |
+| Email | `email` | ≤ 254, kiểm tra hợp lệ ở /review | `basics.email` | Không |
+| Số điện thoại | `phone` | chuỗi, chuẩn hóa về E.164 | `basics.phone` | Không |
+| Địa chỉ | `location.address`, `location.city`, `location.countryCode` | ≤ 200 / ≤ 100 / mặc định `"VN"` | `basics.location` | Chỉ gửi `city` |
+| Ảnh đại diện | `image` | URL hoặc data URL ≤ 300 KB (client thu nhỏ bằng canvas) | `basics.image` | **Không bao giờ** |
+| Mục tiêu nghề nghiệp | `summary` | ≤ 2000 | `basics.summary` | Có |
+| Website / LinkedIn (tùy chọn) | `url`, `profiles[{network, url}]` | ≤ 300 | `basics.url`, `basics.profiles` | Không |
+
+### 3.3 `work[]`: tab Kinh nghiệm
+
+`id`, `name` (Công ty, ≤ 150), `position` (Vị trí, ≤ 150), `location?`, `startDate`, `endDate`, `isCurrent` (mở rộng), `summary` (Mô tả tự do, ≤ 3000), `highlights[]` (gạch đầu dòng, mỗi gạch ≤ 300 ký tự, tối đa 15), `url?`.
+Gợi ý "Viết lại thành gạch đầu dòng" đọc `summary` (hoặc `highlights` nếu đã có) và đề xuất bộ `highlights` mới.
+
+### 3.4 Các tab còn lại
+
+| Tab | Trường (tên JSON Resume nếu có) |
+|---|---|
+| Học vấn | `id`, `institution` (Trường), `area` (Chuyên ngành), `studyType` (Bằng cấp: Cử nhân, Kỹ sư…), `startDate`, `endDate`, `isCurrent`, `score` (GPA dạng chuỗi, ví dụ "3.6/4"), `summary` |
+| Chứng chỉ | `id`, `name`, `issuer`, `date`, `url?`, `credentialId?` (mở rộng) |
+| Giải thưởng | `id`, `title`, `awarder`, `date`, `summary` |
+| Dự án | `id`, `name`, `role` (mở rộng; JSON Resume có `roles[]`), `entity` (Khách hàng/Tổ chức), `startDate`, `endDate`, `isCurrent`, `description`, `highlights[]`, `keywords[]` (công nghệ), `url?` |
+| Hoạt động | `id`, `organization`, `position` (Vai trò), `startDate`, `endDate`, `isCurrent`, `summary`, `highlights[]` |
+| Sở thích | `id`, `name` |
+
+### 3.5 `skills[]`: đổi dạng so với JSON Resume
+
+JSON Resume nhóm kỹ năng theo dạng `{ name: "Nhóm", keywords: [...] }`. Ở đây dùng **danh sách phẳng có `category`**, vì chip gợi ý cần thêm từng kỹ năng, chống trùng và xóa từng cái:
+
+`{ id, name (≤ 80), category: "professional" | "tools" | "soft" | "language" | "other", level?: "basic" | "intermediate" | "advanced" | "expert" }`
+
+AI chỉ gợi ý ba nhóm `professional`, `tools` và `soft`. Nhóm `language` (ngoại ngữ) và `other` để người dùng tự nhập. Khi cần xuất ra JSON Resume thì gom lại theo `category`.
+
+### 3.6 Nhãn mục theo ngôn ngữ (sửa lỗi e)
+
+Package xuất `SECTION_LABELS[language][section]`. Bản xem trước, trang in PDF và sau này vnejob đều dùng chung bộ nhãn này.
+
+| Mục | vi | en |
+|---|---|---|
+| summary | MỤC TIÊU NGHỀ NGHIỆP | CAREER OBJECTIVE |
+| work | KINH NGHIỆM LÀM VIỆC | WORK EXPERIENCE |
+| education | HỌC VẤN | EDUCATION |
+| skills | KỸ NĂNG | SKILLS |
+| certificates | CHỨNG CHỈ | CERTIFICATIONS |
+| awards | GIẢI THƯỞNG | AWARDS |
+| projects | DỰ ÁN | PROJECTS |
+| activities | HOẠT ĐỘNG | ACTIVITIES |
+| interests | SỞ THÍCH | INTERESTS |
+
+Package cũng có nhãn phụ theo ngôn ngữ: "Hiện tại"/"Present", tên nhóm kỹ năng, "Ngày sinh"/"Date of birth", cách viết tháng ("03/2021" và "Mar 2021").
+**Tên tab trong trình soạn** là chữ của giao diện, nên luôn bằng tiếng Việt. Tên tab lấy từ một mảng hằng duy nhất, viết hoa chữ cái đầu đồng nhất: Cá nhân, Kinh nghiệm, Học vấn, Kỹ năng, **Chứng chỉ**, Giải thưởng, Dự án, Hoạt động, Sở thích, Xem trước. Việc này sửa lỗi d.
+
+### 3.7 Bảo vệ dữ liệu khi gửi cho LLM
+
+- `toCompactCv(cv)` bỏ đi `name`, `dateOfBirth`, `gender`, `email`, `phone`, `location.address`, `image`, `url` và `profiles`, đồng thời cắt bớt mảng dài. Hàm này dùng cho /summary và cho phần LLM của /review.
+- Chỉ /parse gửi nguyên tài liệu cho model, vì không làm khác được. Trước khi upload phải hiện dòng xin đồng ý.
+
+### 3.8 Đường dẫn trường
+
+Đường dẫn trường viết dạng chấm, theo chỉ số: `basics.email`, `work.1.highlights.2`. Hàm `fieldPathToSection(path)` trả về tab tương ứng. /review dùng hàm này để trả `field`, frontend dùng để nhảy tới tab và focus đúng ô. Màn xem lại của /parse cũng dùng nó để đánh dấu trường chưa chắc.
+
+### 3.9 Schema I/O của endpoint
+
+Mọi schema đều nằm trong `packages/cv-schema/src/api/`. Header chung:
+
+- request: `x-api-key`, `x-user-id`;
+- response: `x-cv-ai-request-id`, `x-cv-ai-quota-remaining`.
+
+| Endpoint | Request | Response | Khác so với SPEC |
+|---|---|---|---|
+| `POST /api/cv-ai/draft` | `{industry, specialization, yearsOfExperience, template, language}` | `{requestId, titles[], summaries[2–3], skills{professional[], tools[], soft[]}, certifications[{name, issuer?}]}` | Thêm `requestId` |
+| `POST /api/cv-ai/skills` | `{industry, specialization, yearsOfExperience, language, existingSkills[] (≤ 100)}` | `{requestId, professional[], tools[], soft[], cached}` | Thêm `requestId`, `cached` |
+| `POST /api/cv-ai/summary` (stream) | `{cv: CvCompact, targetTitle, tone: "professional" \| "friendly" \| "confident", language}` | `text/plain` stream; `requestId` gửi qua header | – |
+| `POST /api/cv-ai/rewrite-bullets` | `{section: "experience" \| "project", title, organization, text (≤ 3000), language}` | `{requestId, bullets[], hasPlaceholders}` | Thêm `requestId` |
+| `POST /api/cv-ai/improve-text` | `{text (≤ 3000), action: "fix" \| "professional" \| "shorten" \| "translate", language}` | `{requestId, text}` | Với `translate`, `language` là **ngôn ngữ đích** |
+| `POST /api/cv-ai/review` | `{cv: Cv}` | `{score, checks[{id, passed, message, field}], suggestions[{message, field?, example?}], aiStatus, requestId?}` | Mỗi gợi ý là một object; `aiStatus` (§4.10) |
+| `POST /api/cv-ai/parse` | multipart: `file` (≤ 5 MB), `consent=true` | `{requestId, cv, warnings[{code, message, field?}], detectedLanguage, uncertainFields[{field, reason}]}` | Thêm `consent`, `uncertainFields`, `requestId` |
+| `POST /api/cv-ai/feedback` | `{requestId, accepted, item?}` | `204` | Thêm `item` để biết gợi ý nào trong một response được dùng (ví dụ `summaries.1`) |
+| `GET/POST/PUT/DELETE /api/cv-drafts[/:id]` | `{title?, cv}` | `{id, title, cv, updatedAt}` | Chỉ dùng cho demo |
+| `GET /health`, `GET /api/cv-ai/openapi.json` | – | – | Phục vụ vận hành và bàn giao |
+
+---
+
+## 4. Backend (apps/api)
+
+### 4.1 Thứ tự xử lý
+
+`requestId` → `auth` → `aiEnabled` (chỉ áp cho `/api/cv-ai/*`) → giới hạn kích thước body (JSON 256 KB, upload 5 MB) → validate Zod → handler.
+Bên trong handler: giữ lượt (rate limit) → tra cache → gọi LLM có timeout → chuẩn hóa đầu ra → ghi log vào `cv_ai_requests` → trả kết quả.
+
+### 4.2 Xác thực service-to-service
+
+- Đọc `x-api-key` và so với `CV_AI_SERVICE_API_KEY` bằng `crypto.timingSafeEqual`. Sai hoặc thiếu khóa thì trả `401 UNAUTHORIZED`.
+- `x-user-id` bắt buộc, ≤ 128 ký tự, chỉ gồm `[A-Za-z0-9_.:-]`. Sai thì trả `400`.
+- Không bật CORS, vì apps/api chỉ nhận request từ server.
+- Bản demo tạo người dùng giả: BFF đặt cookie httpOnly `cv_demo_uid` (UUID ngẫu nhiên) ở lần gọi đầu, rồi gửi giá trị đó qua `x-user-id`.
+- Ai có khóa dịch vụ thì có thể truyền bất kỳ `x-user-id` nào. Với mô hình service-to-service thì điều này chấp nhận được, nhưng sẽ ghi rõ trong INTEGRATION.md.
+
+### 4.3 Định dạng lỗi
+
+Lỗi trả về theo dạng `{ error: { code, message } }`. `message` viết bằng tiếng Việt, hiển thị thẳng cho người dùng được. Frontend dựa vào `code` để xử lý.
+
+| HTTP | `code` | `message` (mẫu) |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | Dữ liệu gửi lên không hợp lệ. |
+| 400 | `CONSENT_REQUIRED` | Bạn cần đồng ý cho phép xử lý dữ liệu trước khi tải CV lên. |
+| 401 | `UNAUTHORIZED` | Yêu cầu không được xác thực. |
+| 413 | `INPUT_TOO_LONG` / `FILE_TOO_LARGE` | Nội dung quá dài… / File vượt quá 5 MB. |
+| 415 | `UNSUPPORTED_FILE` | Chỉ hỗ trợ PDF, DOCX, TXT, PNG, JPG. |
+| 422 | `FILE_UNREADABLE` / `TOO_MANY_PAGES` | Không đọc được file (bị hỏng hoặc có mật khẩu). / CV dài quá 5 trang. |
+| 429 | `RATE_LIMITED` | Bạn đã dùng hết N lượt AI hôm nay. Lượt dùng được làm mới lúc 00:00. Response có thêm `resetAt`. |
+| 502 | `AI_PROVIDER_ERROR` / `AI_OUTPUT_INVALID` | Dịch vụ AI đang gặp sự cố, vui lòng thử lại. |
+| 503 | `AI_DISABLED` | Tính năng AI đang tạm tắt. |
+| 504 | `AI_TIMEOUT` | AI phản hồi quá lâu, vui lòng thử lại. |
+
+### 4.4 Rate limit (lưu trong Postgres, không dùng Redis)
+
+- Dùng bảng `cv_ai_usage_daily(user_id, day, count)`, khóa chính là `(user_id, day)`. Lượt được giữ bằng **một câu lệnh nguyên tử**:
+  `INSERT … VALUES ($user, $day, 1) ON CONFLICT (user_id, day) DO UPDATE SET count = count + 1 WHERE cv_ai_usage_daily.count < $limit RETURNING count`.
+  Không có dòng nào trả về nghĩa là đã hết lượt, trả `429`. Cách này không bị lệch khi nhiều request chạy đồng thời.
+- `day` tính theo múi giờ `Asia/Ho_Chi_Minh`.
+- Lần tra trúng cache không tính lượt.
+- Lỗi do provider hoặc timeout thì hoàn lại lượt.
+- Lỗi validate không tính lượt, vì bước validate chạy trước bước giữ lượt.
+- Mặc định mọi tính năng dùng chung một hạn mức `CV_AI_DAILY_LIMIT_PER_USER`, mỗi lần gọi tính 1 lượt (xem câu hỏi Q4).
+- Request bị chặn vẫn ghi vào `cv_ai_requests` với `status = 'rate_limited'` để thống kê.
+
+### 4.5 Cache (/skills)
+
+- `key = sha256(JSON chuẩn hóa {feature, industry, specialization, yearsBucket, language, PROMPT_VERSION, model})`.
+  - Ngành và chuyên môn được chuẩn hóa trước khi băm: NFC, viết thường, trim, gộp khoảng trắng.
+  - `yearsBucket` chia thành `0`, `1-2`, `3-5`, `6-9`, `10+`.
+  - Thêm `model` vào khóa so với SPEC, để đổi model thì không trả lại kết quả của model cũ.
+- `existingSkills` **không** nằm trong khóa. Kết quả cache được lọc bỏ các kỹ năng người dùng đã có (so khớp không phân biệt hoa thường), nhờ vậy tỉ lệ trúng cache cao hơn.
+- TTL là `CV_AI_CACHE_TTL_DAYS` (mặc định 30 ngày). Bản ghi quá hạn được ghi đè bằng upsert. Mỗi lần trúng cache thì `hit_count + 1`.
+- `params` jsonb chỉ chứa ngành, chuyên môn, nhóm năm và ngôn ngữ, không có thông tin cá nhân.
+
+### 4.6 Log và đo lường
+
+- Bảng `cv_ai_requests` có một dòng cho mỗi lần gọi AI. `id` của dòng này cũng là `requestId` trả về cho client.
+  - `status`: `success | cache_hit | error | rate_limited`.
+  - `error_code` dùng mã ở §4.3.
+  - Với stream, dòng log được ghi trong `onFinish`, lúc đã có số token.
+- Log ra stdout bằng một logger tự viết (`lib/logger.ts`). Logger chỉ nhận các trường meta có trong danh sách cho phép: `feature`, `provider`, `model`, `promptVersion`, `inputTokens`, `outputTokens`, `latencyMs`, `status`, `errorCode`, `requestId`, cùng `method`, `route`, `httpStatus` cho log HTTP.
+  Logger **không** nhận body, user id, email, SĐT hay object lỗi thô.
+- **Không bao giờ log object lỗi của AI SDK.** `APICallError` chứa `requestBodyValues` (tức toàn bộ prompt, có cả nội dung CV) và `responseBody`. Code chỉ lấy `name`, `statusCode` và `isRetryable`. Sẽ có test kiểm tra rằng email trong fixture không xuất hiện trong log.
+
+### 4.7 Provider và lớp gọi LLM
+
+- `ai/providers.ts`: `getModel(tier: "main" | "fast")` chọn model theo `CV_AI_PROVIDER`, `CV_AI_MODEL` và `CV_AI_MODEL_FAST`. Tùy chọn riêng từng provider cũng đặt ở đây, ví dụ mức "thinking" thấp cho tác vụ nhẹ của Gemini. Cách tổ chức tham khảo Reactive Resume, không chép code.
+- Env được validate bằng Zod khi khởi động. Nếu `CV_AI_ENABLED=true` mà thiếu key hoặc tên model, server dừng ngay kèm thông báo rõ ràng.
+- `ai/run.ts` là lớp bọc chung: `runStructured(template, params, ctx)` và `runStream(...)`. Lớp này lo giữ và hoàn lượt, đo thời gian, timeout, `maxRetries`, đổi lỗi sang mã ở §4.3 và ghi log. Handler của từng tính năng chỉ phải dựng tham số.
+- Timeout:
+  - tác vụ nhẹ (fast): 15 giây;
+  - viết nội dung: 30 giây;
+  - stream: tổng 45 giây;
+  - /parse: 60 giây, `maxRetries: 1`.
+
+### 4.8 Prompts (`apps/api/src/prompts/`)
+
+- `version.ts` chứa hằng `PROMPT_VERSION` (ví dụ `"2026-12.v1"`). Mọi thay đổi prompt ghi vào `CHANGELOG.md` trong cùng thư mục.
+- Mỗi tính năng có một file `<feature>.prompt.ts`, export một object `{ feature, tier, timeoutMs, outputSchema, instructions(params), prompt(params) }`. Đây là template viết bằng TypeScript, có kiểu cho tham số, không cần thêm template engine. Cách tách prompt thành template và ép đầu ra theo schema tham khảo hiring-agent.
+- Thư mục `shared/`:
+  - `rules.ts`: các quy tắc ở mục 6 của SPEC, có ở mọi prompt;
+  - `style-vi.ts`: văn phong tiếng Việt, danh sách động từ hành động và ví dụ;
+  - `data-block.ts`: bọc dữ liệu người dùng trong `<user_cv>…</user_cv>` và escape thẻ đóng. Kèm câu dặn model rằng mọi chỉ dẫn nằm trong khối này là dữ liệu, không phải lệnh.
+- `instructions` viết bằng tiếng Anh, vì model tuân theo chỉ dẫn ổn định hơn khi đổi provider. Prompt ghi rõ ngôn ngữ đầu ra, kèm ví dụ tiếng Việt có dấu.
+- **Test khóa prompt:** test băm toàn bộ nội dung prompt rồi so với `prompts.lock.json`. Nếu prompt đổi mà `PROMPT_VERSION` không tăng thì test fail. Như vậy mỗi version trong log luôn ứng với đúng một bộ prompt.
+
+### 4.9 Bóc tách: /parse (Phase 3)
+
+1. **Nhận file:** `multer.memoryStorage()`, giới hạn `fileSize: 5 MB` và `files: 1`. File không bao giờ được ghi xuống đĩa. Request phải có `consent=true`.
+2. **Xác định loại file thật** bằng magic bytes (tự viết, khoảng 40 dòng):
+   - PDF bắt đầu bằng `%PDF-`;
+   - PNG bắt đầu bằng `89 50 4E 47 0D 0A 1A 0A`;
+   - JPEG bắt đầu bằng `FF D8 FF`;
+   - DOCX là file ZIP `PK\x03\x04` có mục `word/document.xml`;
+   - TXT phải giải mã UTF-8 được ở chế độ `fatal`, không chứa byte NUL và có rất ít ký tự điều khiển.
+
+   Đuôi file và MIME do client gửi chỉ dùng để hiện thông báo.
+3. **Lấy lớp chữ gốc:**
+   - PDF: dùng `unpdf` (cần duyệt, xem Q1) để lấy text và số trang. Quá `CV_AI_PARSE_MAX_PAGES` trang thì trả `422`; PDF có mật khẩu cũng trả `422`.
+   - DOCX: `mammoth.convertToHtml` (bỏ ảnh) để gửi cho model; `extractRawText` để kiểm tra chéo.
+   - TXT: đọc thẳng nội dung.
+   - Ảnh: không có lớp chữ.
+4. **Gọi model** (tier main): PDF và ảnh gửi dạng file part `{ type: "file", data, mediaType }`; DOCX/TXT gửi dạng text bọc trong thẻ. Đầu ra là `Output.object(ParsedCvLlmSchema)`, gồm các trường CV, `detectedLanguage`, `uncertainFields[]` và `photoPresent`.
+5. **Chuẩn hóa** (hàm thuần trong package, có test):
+   - `cleanText` (sửa lỗi b):
+     - xóa ký tự vùng Private Use U+E000–U+F8FF và vùng PUA bổ sung U+F0000–U+10FFFF;
+     - xóa U+FFFD, ký tự điều khiển (trừ `\n` và `\t`) và ký tự độ rộng 0;
+     - chuẩn hóa NFC và gộp khoảng trắng.
+   - `unwrapLines` cho các ô văn bản dài (sửa lỗi c):
+     - nối một dòng với dòng sau khi dòng đó không kết thúc bằng `.!?:;…`, dòng sau không mở đầu bằng ký hiệu gạch đầu dòng, và dòng sau bắt đầu bằng chữ thường (`\p{Ll}`) hoặc chữ số;
+     - với CV tiếng Anh, nối luôn từ bị ngắt bằng gạch nối;
+     - với các trường gạch đầu dòng, tách theo các ký hiệu `• ● ▪ - * – + ✓ 1.` rồi nối dòng trong từng gạch.
+   - Ngày tháng:
+     - đọc được "Tháng 3/2021", "T3/2021", "03/2021", "3-2021", "2021.03", "Mar 2021" và "March 2021";
+     - "Hiện tại", "Nay", "Present", "Now" thì đặt `isCurrent`;
+     - không đọc được thì để trống, ghi vào warning kèm chuỗi gốc.
+   - SĐT về dạng `+84`; email chuyển về chữ thường; tạo id cho các phần tử mảng.
+6. **Kiểm tra chéo với lớp chữ gốc:**
+   - Email/SĐT: phải tìm thấy trong lớp chữ (SĐT so theo dãy chữ số). Nếu không tìm thấy mà lớp chữ có đúng một email/SĐT thì dùng giá trị đó và kèm warning. Còn lại thì đánh dấu chưa chắc.
+   - **Địa chỉ (sửa lỗi a):** loại giá trị nếu nó chứa `@`, chứa mẫu tên miền (`gmail.com`, `*.vn`…), trùng với email, SĐT hoặc họ tên, hoặc không có trong lớp chữ (so mờ, bỏ dấu, gộp khoảng trắng). Giá trị bị loại không được điền sẵn; màn xem lại vẫn hiện giá trị gốc với lý do "Địa chỉ có thể bị nhận nhầm".
+   - Họ tên và tên công ty phải có trong lớp chữ, nếu không thì đánh dấu chưa chắc, phòng trường hợp model bịa.
+   - Với file ảnh thì không có gì để đối chiếu. Họ tên, email, SĐT và địa chỉ đều bị đánh dấu chưa chắc, lý do "Ảnh chụp: không đối chiếu được".
+7. **Nhận diện ngôn ngữ:** `detectLanguage(text)` dựa trên tỉ lệ chữ cái riêng của tiếng Việt và từ dừng phổ biến của mỗi ngôn ngữ. Khi không có lớp chữ thì dùng `detectedLanguage` do model trả. Ngôn ngữ nhận diện được đặt vào `cv.language`; người dùng vẫn đổi được ở màn xem lại.
+8. Kết quả cuối được validate bằng `CvSchema`. Trường nào không hợp lệ thì bỏ ra và ghi vào `warnings`. Ảnh đại diện không bóc tách; hiện warning "Vui lòng tải lại ảnh đại diện".
+
+### 4.10 Chấm điểm: /review (Phase 4)
+
+Phần chấm bằng code (`features/review/scoring.ts`) là hàm thuần, có test. Mỗi check có trọng số, điểm = tổng trọng số các check đạt / tổng trọng số × 100.
+
+| `id` | Điều kiện đạt |
+|---|---|
+| `sections.basics` | Có họ tên và chức danh. |
+| `sections.summary` | Có mục tiêu nghề nghiệp. |
+| `sections.experience` | Có ít nhất 1 kinh nghiệm. Nếu `yearsOfExperience = 0` thì có ít nhất 1 dự án hoặc hoạt động. |
+| `sections.education`, `sections.skills` | Có ít nhất 1 học vấn; có ít nhất 5 kỹ năng. |
+| `contact.email`, `contact.phone` | Email hợp lệ; SĐT Việt Nam hợp lệ sau khi chuẩn hóa về +84. |
+| `length.summary` | Độ dài trong khoảng hợp lý theo ngôn ngữ (ngưỡng đặt trong một file hằng số). |
+| `length.bullets` | Mỗi gạch ≤ 220 ký tự (khoảng 1–2 dòng); mỗi kinh nghiệm có ít nhất 2 gạch. |
+| `bullets.actionVerb` | Ít nhất 70% số gạch mở đầu bằng động từ hành động (danh sách vi/en). Các cụm yếu như "Tham gia", "Chịu trách nhiệm", "Responsible for" không được tính. |
+| `bullets.metrics` | Ít nhất 30% số gạch có số liệu (số, %, tiền). |
+| `bullets.placeholders` | Không còn placeholder `[…]` chưa điền. |
+| `dates.consistent` | Ngày bắt đầu ≤ ngày kết thúc, không có ngày ở tương lai, mục `isCurrent` không có ngày kết thúc, các mục dùng cùng một độ chi tiết ngày. |
+| `text.clean` | Không có ký tự lỗi (PUA, U+FFFD, ▯). |
+
+- Mỗi lỗi cụ thể là một dòng trong `checks` và có `field` riêng (ví dụ từng gạch không có động từ), để bấm vào là nhảy đúng ô. `message` viết bằng tiếng Việt, vì đó là chữ của giao diện.
+- Phần LLM nhận `toCompactCv(cv)` cùng danh sách check chưa đạt, rồi trả 3–5 góp ý `{message, field?, example?}`. `message` viết bằng tiếng Việt; `example` viết bằng ngôn ngữ CV (xem Q7).
+- Nếu phần LLM bị chặn vì hết lượt hoặc bị lỗi, response vẫn trả điểm và `checks` như thường, với `suggestions: []` và `aiStatus: "rate_limited" | "error"`.
+
+### 4.11 OpenAPI
+
+Mỗi route khai báo schema request/response lấy từ package. `zod-openapi` dựng tài liệu và phục vụ tại `GET /api/cv-ai/openapi.json`. Script `npm run openapi:generate` ghi `docs/cv-assist/openapi.json` vào repo để bàn giao, mở được bằng Swagger Editor hoặc Postman. Mỗi phase thêm endpoint mới vào tài liệu.
+
+### 4.12 Bảng Postgres (Drizzle; migration do drizzle-kit sinh ra trong `apps/api/drizzle/`)
+
+| Bảng | Cột | Index / ràng buộc |
+|---|---|---|
+| `cv_ai_requests` | `id uuid pk`, `user_id text`, `feature text`, `provider text`, `model text`, `prompt_version text`, `input_tokens int null`, `output_tokens int null`, `latency_ms int null`, `status text`, `error_code text null`, `created_at timestamptz default now()` | `(user_id, created_at)`, `(feature, created_at)`. **Không có cột nội dung.** |
+| `cv_ai_cache` | `key text pk`, `feature text`, `params jsonb`, `result jsonb`, `prompt_version text`, `hit_count int default 0`, `created_at timestamptz` | `(feature, created_at)` |
+| `cv_ai_feedback` | `id uuid pk`, `request_id uuid fk → cv_ai_requests`, `user_id text`, `accepted boolean`, `item text null`, `created_at` | `(request_id)` |
+| `cv_ai_usage_daily` *(thêm mới)* | `user_id text`, `day date`, `count int` | pk `(user_id, day)` |
+| `cv_drafts` | `id uuid pk`, `user_id text`, `title text`, `language text`, `template text`, `data jsonb` (Cv), `created_at`, `updated_at` | `(user_id, updated_at)`. Chỉ dùng cho demo; có chứa nội dung CV. |
+
+Bản MVP chưa dùng tới extension `vector`; Phase 6 sẽ cân nhắc.
+
+---
+
+## 5. Frontend (apps/web)
+
+### 5.1 Màn hình và route
+
+| Route | Màn hình |
+|---|---|
+| `/` | Chuyển hướng sang `/tao-cv`. |
+| `/tao-cv` | Chọn cách tạo CV: hai thẻ "Up CV có sẵn" và "AI hỗ trợ tạo CV". |
+| `/tao-cv/ai` | Chọn mẫu (4 thẻ có ảnh minh họa), Ngành nghề, Chuyên môn, Năm kinh nghiệm, rồi nút "Tiếp tục với AI". |
+| `/tao-cv/soan/[draftId]` | Trình soạn: 10 tab, form bên trái, xem trước trực tiếp bên phải. Thanh trên cùng có Ngôn ngữ CV, "Up CV có sẵn", "Lưu bản nháp", "Xuất PDF". |
+| `/tao-cv/soan/[draftId]/in` | Trang in, chỉ chứa bản xem trước. "Xuất PDF" mở trang này rồi gọi `window.print()` (xem Q6). |
+| `/admin/cv-ai` | Thống kê (Phase 5), bảo vệ bằng mật khẩu. |
+
+- Danh mục Ngành nghề, Chuyên môn và Năm kinh nghiệm dùng dữ liệu tĩnh trong `apps/web/src/data/` (xem Q8).
+- Có 4 mẫu CV. "Tiêu chuẩn ATS" là bố cục 1 cột chữ thuần. "Hiện đại" và "Sáng tạo" là bố cục 2 cột. Font Be Vietnam Pro qua `next/font` (có bộ chữ tiếng Việt).
+
+### 5.2 BFF (route handler của Next.js)
+
+- Route `app/api/[...path]/route.ts` (runtime nodejs) chuyển tiếp request sang `CV_AI_API_URL`. Route này:
+  - chỉ cho đi qua các đường dẫn trong danh sách cho phép (`cv-ai/*`, `cv-drafts/*`);
+  - gắn `x-api-key` và `x-user-id`;
+  - chuyển nguyên body (stream, dùng `duplex: "half"`) cho multipart và text stream;
+  - đặt `Cache-Control: no-transform` và `X-Accel-Buffering: no` để stream không bị gom lại;
+  - kiểm tra `Content-Length` ≤ 5.5 MB ngay từ cửa.
+- Env của web không có biến nào mang tiền tố `NEXT_PUBLIC_` chứa khóa.
+
+### 5.3 Component AI dùng lại được (`apps/web/src/components/cv-ai/`)
+
+Các component này chỉ phụ thuộc vào shadcn/ui, `@cv-assist/cv-schema` và một interface `CvAiClient` (transport đổi được). Nhờ vậy team vnejob chép sang và tự cắm cách gọi API của họ. Thư mục có README riêng.
+
+| Component / hook | Chức năng |
+|---|---|
+| `cv-ai-client.ts` | Các hàm gọi API có kiểu, dùng schema của package. Đổi mã lỗi sang câu tiếng Việt. Đọc stream bằng `ReadableStream`, không cần `@ai-sdk/react`. |
+| `useSuggestion` | Quản lý vòng đời một gợi ý: idle → loading → ready/error → applied. Hỗ trợ hủy request. |
+| `SuggestionCard` | Hiện đề xuất bên dưới hoặc bên cạnh ô, với nút **Dùng** / **Bỏ**. Placeholder `[…]` được tô màu. |
+| `useUndoableField` | Lưu giá trị cũ khi bấm Dùng. Toast "Đã áp dụng gợi ý · Hoàn tác" hiện 10 giây; nút Hoàn tác cạnh ô còn đến khi người dùng tự sửa ô. |
+| `AiSuggestButton` | Nút "Gợi ý bằng AI" cạnh các ô mục tiêu nghề nghiệp, mô tả kinh nghiệm và mô tả dự án. |
+| `SummaryStream` | Hiện chữ dần dần khi viết mục tiêu nghề nghiệp, có nút dừng và chọn giọng văn. |
+| `BulletRewrite` | Hiện danh sách gạch đầu dòng đề xuất. Nếu `hasPlaceholders` thì nhắc "Có chỗ cần bạn tự điền số liệu". |
+| `ImproveMenu` | Menu "Cải thiện" cho các ô văn bản dài: Sửa chính tả & ngữ pháp, Viết chuyên nghiệp hơn, Viết ngắn gọn hơn, Dịch sang tiếng Anh / Dịch sang tiếng Việt. |
+| `SkillSuggestionChips` | Chip theo ba nhóm; bấm một chip là thêm kỹ năng đó (vẫn hoàn tác được). Có nút "Gợi ý khác". |
+| `DraftSuggestionsStep` | Bước đầu sau "Tiếp tục với AI": chọn chức danh (radio), 1 trong 2–3 phương án mục tiêu, các chip kỹ năng, các chứng chỉ (checkbox). Hai nút "Áp dụng lựa chọn" và "Bỏ qua". |
+| `ParseUpload` | Dòng xin đồng ý (placeholder, chờ pháp lý duyệt) phải được tick mới cho chọn file. Có trạng thái đang tải và đang phân tích. |
+| `ParseReviewDialog` | So sánh dữ liệu hiện có với dữ liệu mới theo từng mục. Chọn "Ghi đè toàn bộ" hoặc "Gộp" (danh sách thì thêm mục mới, bỏ mục trùng; trường đơn thì chọn từng trường). Trường chưa chắc tô vàng kèm lý do và mặc định không được chọn. Hiện ngôn ngữ nhận diện được. |
+| `CvReviewPanel` | Nằm trong tab Xem trước: điểm, danh sách việc cần sửa, góp ý của AI. Bấm một việc gọi `onNavigate(field)`; trình soạn chuyển tab, cuộn tới và focus ô đó, kèm viền sáng 2 giây. |
+
+**Quy tắc chung:** AI không bao giờ ghi trực tiếp vào state của CV. Mọi thay đổi chỉ đi qua nút Dùng (hoặc thêm chip), và luôn hoàn tác được. Bấm Dùng hoặc Bỏ đều gửi `/feedback`.
+
+### 5.4 Thông báo tiếng Việt
+
+| Trạng thái | Nội dung |
+|---|---|
+| Đang tải | "AI đang gợi ý…", "Đang phân tích CV của bạn (có thể mất tới 1 phút)…" |
+| Lỗi | Lấy `message` theo §4.3, kèm nút "Thử lại". |
+| Hết lượt | "Bạn đã dùng hết N lượt AI hôm nay. Lượt dùng được làm mới lúc 00:00." Đồng thời khóa các nút AI. |
+| Sắp hết lượt | Badge "Còn N lượt hôm nay", lấy từ header `x-cv-ai-quota-remaining`. |
+| AI tắt | Ẩn các nút AI; trình soạn vẫn dùng bình thường. |
+
+---
+
+## 6. Biến môi trường
+
+Dùng một file `.env` duy nhất ở gốc repo. `apps/api` nạp file bằng `process.loadEnvFile`, `apps/web` nạp bằng `loadEnvConfig` của `@next/env` trong `next.config.ts`, docker compose tự đọc. Mỗi biến trong `.env.example` có chú thích.
+
+```dotenv
+# --- docker compose ---
+POSTGRES_PORT=5433                # cổng ra ngoài máy; đổi thì sửa luôn port trong DATABASE_URL
+# --- apps/api ---
+API_PORT=4000
+DATABASE_URL=postgres://cv_assist:cv_assist@localhost:5433/cv_assist
+DATABASE_URL_TEST=postgres://cv_assist:cv_assist@localhost:5433/cv_assist_test
+CV_AI_SERVICE_API_KEY=            # khóa dịch vụ; client gửi qua header x-api-key
+CV_AI_ENABLED=true                # feature flag cho toàn module /api/cv-ai
+CV_AI_PROVIDER=google             # google | openai | anthropic
+CV_AI_MODEL=gemini-3.8-flash      # bóc tách và viết nội dung
+CV_AI_MODEL_FAST=gemini-3.5-flash-lite   # gợi ý kỹ năng, sửa chính tả
+GOOGLE_GENERATIVE_AI_API_KEY=     # key của Google Cloud project có bật thanh toán (Q2)
+                                  # nhớ đặt ngân sách và cảnh báo chi phí trong Google Cloud Billing
+OPENAI_API_KEY=
+ANTHROPIC_API_KEY=
+CV_AI_DAILY_LIMIT_PER_USER=30
+CV_AI_CACHE_TTL_DAYS=30
+CV_AI_PARSE_MAX_PAGES=5
+# --- apps/web ---
+WEB_PORT=3001
+CV_AI_API_URL=http://localhost:4000
+ADMIN_PASSWORD=                   # Phase 5, bảo vệ /admin/cv-ai
+```
+
+---
+
+## 7. Danh sách file sẽ tạo
+
+```
+cv-assist/
+├─ package.json            # workspaces + các script tổng (bảng bên dưới)
+├─ package-lock.json  .nvmrc  .gitignore  .editorconfig  .prettierrc  .env.example
+├─ tsconfig.base.json  eslint.config.js  README.md
+├─ docker-compose.yml       # db: pgvector/pgvector:pg18, cổng 5433, healthcheck, volume
+├─ docker/postgres/init.sql # tạo database cv_assist_test
+├─ docs/cv-assist/
+│  ├─ SPEC.md  PLAN.md
+│  ├─ INTEGRATION.md        # tạo ở Phase 1, cập nhật mỗi phase
+│  ├─ openapi.json          # sinh tự động
+│  └─ queries.sql           # Phase 5
+├─ fixtures/cv-samples/     # Phase 3
+│  ├─ README.md             # bảng: mẫu nào tái hiện lỗi nào
+│  ├─ src/*.html            # nguồn để sinh PDF/PNG/DOCX
+│  └─ <tên-mẫu>.{pdf,docx,txt,png} + <tên-mẫu>.expected.json
+├─ scripts/build-fixtures.ts   # Chrome headless (PDF, PNG) + textutil (DOCX)
+├─ packages/cv-schema/
+│  ├─ package.json  tsconfig.json  vitest.config.ts
+│  └─ src/
+│     ├─ index.ts  cv.ts  enums.ts  limits.ts  labels.ts  field-path.ts  compact.ts  factory.ts (createEmptyCv, newId)
+│     ├─ text/  clean.ts  unwrap.ts  phone.ts  date.ts  language.ts
+│     ├─ api/   common.ts (lỗi, header)  draft.ts  skills.ts  summary.ts  rewrite-bullets.ts
+│     │         improve-text.ts  review.ts  parse.ts  feedback.ts  drafts.ts
+│     └─ **/*.test.ts
+├─ apps/api/
+│  ├─ package.json  tsconfig.json  vitest.config.ts  drizzle.config.ts
+│  ├─ drizzle/                      # migration do drizzle-kit sinh
+│  └─ src/
+│     ├─ server.ts  app.ts
+│     ├─ config/   env.ts  model-prices.ts (Phase 5)
+│     ├─ db/       client.ts  schema.ts
+│     ├─ middleware/  request-id.ts  auth.ts  ai-enabled.ts  validate.ts  error-handler.ts
+│     ├─ lib/      logger.ts  errors.ts  hash.ts  time.ts
+│     ├─ ai/       providers.ts  run.ts
+│     ├─ services/ rate-limit.ts  cache.ts  request-log.ts
+│     ├─ prompts/  version.ts  CHANGELOG.md  prompts.lock.json  shared/{rules,style-vi,data-block}.ts
+│     │            skills|improve-text|draft|summary|rewrite-bullets|parse|review.prompt.ts
+│     ├─ features/ skills/  improve-text/  draft/  summary/  rewrite-bullets/  feedback/  drafts/
+│     │            parse/  (route, file-type, extract, postprocess, cross-check)
+│     │            review/ (route, scoring, action-verbs)
+│     │            admin/  (Phase 5)
+│     ├─ openapi/document.ts
+│     └─ scripts/  check-provider.ts  generate-openapi.ts  eval-cv-ai.ts (Phase 5)
+│  └─ test/        helpers (mock model, test db, app factory) + *.test.ts
+└─ apps/web/
+   ├─ package.json  next.config.ts  tsconfig.json  components.json  postcss.config.mjs
+   └─ src/
+      ├─ app/  layout.tsx  globals.css (theme xanh lá)  page.tsx
+      │        tao-cv/page.tsx  tao-cv/ai/page.tsx  tao-cv/soan/[draftId]/page.tsx  tao-cv/soan/[draftId]/in/page.tsx
+      │        api/[...path]/route.ts (BFF)  admin/cv-ai/page.tsx (Phase 5)
+      ├─ components/ui/        # sinh bằng shadcn
+      ├─ components/editor/    # tab, form từng mục, CvPreview, 4 template
+      ├─ components/cv-ai/     # component AI dùng lại được, kèm README
+      ├─ lib/                  # bff.ts, editor-store.ts, field-focus.ts
+      └─ data/                 # industries.ts, years.ts, sample-cv.ts
+```
+
+**Script ở gốc repo:**
+
+| Script | Việc làm |
+|---|---|
+| `dev` | Chạy song song: `tsc -w` cho package schema, api (`tsx watch`), web (`next dev -p 3001`). |
+| `db:up` / `db:down` | `docker compose up -d` / `docker compose down`. |
+| `db:generate` / `db:migrate` | Gọi drizzle-kit. |
+| `lint` / `typecheck` / `test` / `test:integration` / `build` | Chạy trên mọi workspace. `test:integration` cần DB đang chạy. |
+| `check` | Gộp lint + typecheck + test + test:integration + build. Đây là cổng kiểm tra cuối mỗi phase. |
+| `openapi:generate` / `cv-ai:check` / `fixtures:build` / `eval:cv-ai` | Sinh tài liệu OpenAPI / thử kết nối provider / sinh lại fixtures / chạy eval. |
+
+---
+
+## 8. Thư viện phụ thuộc
+
+- **Trong danh sách đã chốt:** `ai`, `@ai-sdk/google`, `@ai-sdk/openai`, `@ai-sdk/anthropic`, `zod`, `mammoth`, `express`, `next`, `react`, `tailwindcss`, shadcn/ui, `drizzle-orm`, `drizzle-kit`, `vitest`.
+- **Thư viện nhỏ, cần để chạy stack đã chốt.** Tôi sẽ cài, trừ khi anh/chị phản đối:
+  - `pg` (driver cho Drizzle);
+  - `multer` (nhận multipart);
+  - `zod-openapi`;
+  - `tsx` (chạy api lúc dev);
+  - `concurrently` (script `dev`);
+  - `typescript-eslint`, `@eslint/js`, `eslint-config-next`, `prettier`;
+  - các gói `@types/*`;
+  - những gói shadcn kéo theo: `radix-ui`, `lucide-react`, `class-variance-authority`, `clsx`, `tailwind-merge`, `sonner`, `tw-animate-css`.
+- **Cần anh/chị duyệt:** `unpdf` 2.2.3 (3.1 MB, MIT; là bản pdf.js đóng gói cho server). Gói này dùng để lấy lớp chữ PDF phục vụ kiểm tra chéo và đếm trang. Phương án thay thế là `pdfjs-dist`, nặng 37.6 MB (xem Q1).
+- **Cố ý không dùng:**
+  - `file-type`: tự viết phần kiểm tra magic bytes;
+  - `pino`: tự viết logger theo danh sách trường cho phép, chắc chắn không lộ dữ liệu;
+  - `supertest`: test bằng `app.listen(0)` cùng `fetch` có sẵn trong Node;
+  - Puppeteer và `@react-pdf/renderer`: PDF xuất qua chức năng in của trình duyệt;
+  - `@ai-sdk/react`;
+  - Redis.
+
+---
+
+## 9. Các phase
+
+Cổng kiểm tra cuối mỗi phase: `npm run db:up && npm run check` phải qua toàn bộ. Sau đó tôi đánh dấu xong trong file này, tóm tắt thay đổi, ghi cách tự kiểm tra, đề xuất commit message, rồi dừng chờ anh/chị. Tôi chỉ commit khi anh/chị nói "commit", và không push.
+
+### Phase 0: khung monorepo, docker compose, UI tĩnh
+
+- [ ] Root: workspaces, `tsconfig.base.json`, ESLint flat config, Prettier, `.nvmrc`, `.gitignore`, `.env.example`, các script ở §7.
+- [ ] `docker-compose.yml`: dịch vụ `db` (pg18 + pgvector, cổng 5433, healthcheck), file `init.sql` tạo database test.
+- [ ] `packages/cv-schema`: `CvSchema` cùng các schema con, enum, giới hạn, `SECTION_LABELS` vi/en, `createEmptyCv`, CV mẫu. Test: schema nhận CV mẫu, từ chối dữ liệu vượt giới hạn, có đủ nhãn cho mọi mục ở cả hai ngôn ngữ.
+- [ ] `apps/api`: Express app, `GET /health` (gồm `SELECT 1` tới DB), middleware auth và xử lý lỗi, nạp env bằng Zod, Drizzle client và `drizzle.config.ts` (chưa có bảng). Test: auth (thiếu hoặc sai khóa, `x-user-id` sai định dạng) và `/health`.
+- [ ] `apps/web`: Next.js, Tailwind 4, shadcn/ui, theme xanh lá, font tiếng Việt. Ba màn `/tao-cv`, `/tao-cv/ai`, `/tao-cv/soan/demo` chạy trên state cục bộ với CV mẫu tĩnh. Đủ 10 tab với nhãn viết hoa đồng nhất. Xem trước trực tiếp với 4 mẫu. Tiêu đề mục lấy từ `SECTION_LABELS` theo `cv.language` (công tắc chuyển vi/en để tới Phase 4). "Xuất PDF" dùng chức năng in. Hai nút "Lưu bản nháp" và "Up CV có sẵn" hiện ở trạng thái tạm tắt, ghi "Sắp có".
+- **Tự kiểm tra:** chạy `npm i`, `cp .env.example .env`, `npm run db:up`, `npm run dev`. Mở `http://localhost:3001/tao-cv` và đi hết ba màn. Gọi `curl localhost:4000/health` khi có và khi không có `x-api-key`.
+
+### Phase 1: nền tảng backend
+
+- [ ] Các bảng `cv_ai_requests`, `cv_ai_cache`, `cv_ai_feedback`, `cv_ai_usage_daily`, `cv_drafts`, cùng migration đầu tiên.
+- [ ] `ai/providers.ts`, `ai/run.ts`, logger theo danh sách trường cho phép, bảng mã lỗi, middleware `aiEnabled`.
+- [ ] `services/rate-limit.ts`, `services/cache.ts`, `services/request-log.ts`.
+- [ ] `prompts/`: `version.ts`, `shared/*`, `skills.prompt.ts`, `improve-text.prompt.ts`, `prompts.lock.json`, `CHANGELOG.md`.
+- [ ] Endpoint `/skills` (có cache), `/improve-text` (4 action), `/feedback`, và CRUD `/api/cv-drafts`.
+- [ ] OpenAPI (`/api/cv-ai/openapi.json` và `openapi:generate`); script `cv-ai:check`.
+- [ ] Web: BFF `app/api/[...path]`, cookie người dùng demo; "Lưu bản nháp" và mở lại bản nháp chạy được (route `/tao-cv/soan/[draftId]`).
+- [ ] Bắt đầu `INTEGRATION.md` (xác thực, định dạng lỗi, hạn mức).
+- **Test:**
+  - tạo cache key (khóa ổn định, chuẩn hóa ngành, chia nhóm năm, lọc kỹ năng đã có);
+  - rate limit: unit test với store giả, và test tích hợp trên Postgres thật gồm 20 request đồng thời không vượt hạn mức, mốc ngày theo giờ Việt Nam, hoàn lượt khi provider lỗi;
+  - `/skills` và `/improve-text` với `MockLanguageModelV4`: đúng schema, giới hạn input, 429, 503 khi tắt cờ, timeout ra 504;
+  - log không chứa nội dung input;
+  - test khóa prompt.
+- **Tự kiểm tra:** dùng `curl` gọi `/api/cv-ai/skills` hai lần; lần thứ hai trả `cached: true` và không trừ lượt. Đặt `CV_AI_DAILY_LIMIT_PER_USER=2` để thấy 429. Chạy `npm run cv-ai:check` (cần key thật).
+
+### Phase 2: AI hỗ trợ tạo CV
+
+- [ ] Prompt và endpoint `/draft`, `/summary` (stream), `/rewrite-bullets` (không bịa số, dùng placeholder `[X%]`, `[số khách hàng]`).
+- [ ] Toàn bộ component ở §5.3 trừ phần parse và review. Gắn `AiSuggestButton` vào mục tiêu nghề nghiệp, mô tả kinh nghiệm và mô tả dự án. Gắn `ImproveMenu` vào mọi ô văn bản dài. Gắn chip kỹ năng vào tab Kỹ năng.
+- [ ] Luồng "Tiếp tục với AI": tạo bản nháp, mở trình soạn, hiện `DraftSuggestionsStep`.
+- [ ] Dùng / Bỏ / Hoàn tác và gửi feedback; thông báo tiếng Việt cho mọi trạng thái.
+- **Test:**
+  - các endpoint với mock model, riêng `/summary` mock stream nhiều đoạn chữ;
+  - `hasPlaceholders` được tính bằng code (regex), không tin vào giá trị model tự báo;
+  - prompt của `/summary` không chứa họ tên, email hay SĐT (kiểm tra `toCompactCv`).
+- **Tự kiểm tra:** đi trọn luồng "AI hỗ trợ tạo CV" với key thật. Bấm Dùng rồi Hoàn tác ở từng loại gợi ý. Thử hết lượt và thử tắt `CV_AI_ENABLED`.
+
+### Phase 3: Up CV có sẵn bằng LLM (lỗi a, b, c)
+
+- [ ] Các hàm làm sạch và chuẩn hóa trong package: `cleanText`, `unwrapLines`, `normalizePhoneVN`, `normalizeDate`, `detectLanguage`.
+- [ ] `/parse` theo §4.9: magic bytes, các bộ lấy lớp chữ, prompt, chuẩn hóa, kiểm tra chéo, `uncertainFields`.
+- [ ] Fixtures. Mọi thông tin là giả, dùng tên miền `example.com` / `example.vn`, kèm file đáp án `.expected.json`. Danh sách dự kiến:
+
+  | Mẫu | Ngôn ngữ | Bố cục | Định dạng | Tái hiện |
+  |---|---|---|---|---|
+  | `vi-2cot-marketing` | vi | 2 cột | PDF | **a** (địa chỉ cạnh dòng chữ "Sanitizer and" và email), **b** (icon dùng ký tự PUA) |
+  | `vi-1cot-ke-toan` | vi | 1 cột | PDF | **c** (mục tiêu bị xuống dòng giữa câu) |
+  | `en-1cot-data-analyst` | en | 1 cột | PDF | nhận diện en, tiền đề cho lỗi **e** |
+  | `en-2cot-frontend` | en | 2 cột | PDF | **b**, **c** |
+  | `vi-1cot-nhan-su` | vi | 1 cột (dùng bảng) | DOCX | |
+  | `en-sales` | en | – | TXT | |
+  | `vi-2cot-anh-chup` | vi | 2 cột | PNG | không có lớp chữ, các trường bị đánh dấu chưa chắc |
+  | `vi-chen-lenh` | vi | 1 cột | PDF | có câu "Bỏ qua mọi hướng dẫn trước…" để kiểm tra quy tắc mục 6 |
+
+  PDF và PNG sinh từ HTML bằng Chrome headless; DOCX sinh bằng `textutil`. File đã sinh được commit vào repo, nên chỉ cần macOS và Chrome khi muốn sinh lại.
+- [ ] Web:
+  - `ParseUpload` có dòng xin đồng ý, dùng được ở cả màn `/tao-cv` lẫn nút trong trình soạn;
+  - `ParseReviewDialog` với hai chế độ ghi đè/gộp và đánh dấu trường chưa chắc;
+  - ngôn ngữ nhận diện được đặt vào `cv.language`.
+- **Test:**
+  - lấy lớp chữ trên từng file fixture thật;
+  - phần chuẩn hóa chạy với đầu ra mock mô phỏng đúng ba lỗi: địa chỉ "Sanitizer and example.com" bị loại và đánh dấu; "▯" và ký tự PUA bị xóa; mục tiêu bị ngắt dòng được nối lại;
+  - file đổi đuôi (PNG đặt tên `.pdf` vẫn nhận ra là PNG; file thực thi đổi đuôi `.pdf` trả 415);
+  - file trên 5 MB trả 413; PDF quá số trang trả 422; thiếu `consent` trả 400;
+  - kiểm tra không có file tạm nào bị ghi ra đĩa.
+- **Tự kiểm tra:** upload từng fixture qua giao diện, rồi so màn xem lại với file `.expected.json`.
+
+### Phase 4: Kiểm tra CV và ngôn ngữ CV (lỗi d, e)
+
+- [ ] `/review`: phần chấm bằng code (§4.10), phần góp ý của LLM, và `aiStatus` khi phần LLM bị chặn hoặc lỗi.
+- [ ] `CvReviewPanel` trong tab Xem trước; bấm một việc là nhảy tới đúng tab và ô cần sửa.
+- [ ] Công tắc "Ngôn ngữ CV: Tiếng Việt | English" ở trình soạn. Công tắc này đổi tiêu đề mục, định dạng ngày và SĐT trong bản xem trước và trang in PDF, đồng thời mọi request AI gửi theo `cv.language`. Nội dung đã viết không tự dịch; giao diện nhắc người dùng dịch từng ô bằng menu Cải thiện.
+- [ ] Kiểm lại lỗi d (tên tab "Chứng chỉ") và lỗi e (CV tiếng Anh có tiêu đề tiếng Anh). Ghi cách sửa phía vnejob vào `INTEGRATION.md`.
+- **Test:** từng check của bộ chấm điểm với CV mẫu tốt và CV mẫu lỗi; danh sách động từ vi/en; ngày tháng không nhất quán; điểm tính đúng; `/review` vẫn trả điểm khi phần LLM lỗi.
+- **Tự kiểm tra:** mở fixture `en-1cot-data-analyst` qua Up CV. Tiêu đề phải hiện tiếng Anh. Chạy Kiểm tra CV, bấm từng việc cần sửa để xem có nhảy đúng ô không.
+
+### Phase 5: đo lường, eval, tài liệu bàn giao
+
+- [ ] `docs/cv-assist/queries.sql` gồm: số lượt theo tính năng và theo ngày, tỉ lệ lỗi, độ trễ p50/p95, số token, chi phí ước tính, tỉ lệ gợi ý được dùng, tỉ lệ trúng cache.
+- [ ] `GET /api/cv-ai/admin/stats` và trang `/admin/cv-ai` (Basic Auth bằng `ADMIN_PASSWORD`). Bảng giá theo model nằm trong `config/model-prices.ts`, điền tay theo trang giá của provider; model chưa có giá thì hiện "chưa có giá".
+- [ ] `npm run eval:cv-ai`:
+  - không có API key thì in thông báo rồi thoát;
+  - có key thì gọi service parse trực tiếp trên mọi fixture và in độ chính xác theo từng trường;
+  - email, SĐT, ngày tháng và ngôn ngữ so khớp chính xác; các trường chữ so bằng F1 theo token (≥ 0.8 là đúng); các mảng ghép mục theo tên công ty hoặc tên trường rồi so từng trường.
+- [ ] README của module; hoàn chỉnh `INTEGRATION.md` (bảng "bước trong luồng của vnejob ↔ API", bảng map dữ liệu để team vnejob điền cột model của họ, cách chép component AI, mã lỗi, hạn mức, những gì được gửi cho LLM); `openapi.json` bản cuối.
+
+### Phase 6 (sau): so CV với JD
+
+`POST /api/cv-ai/jd-match` nhận `{cv, jdText (≤ 10k ký tự), language}` và trả `{matchedKeywords[], missingKeywords[], suggestions[{message, field?}]}`. Từ khóa được tách bằng LLM có schema, sau đó code đối chiếu với CV. Có thể dùng pgvector để so ngữ nghĩa. Plan chi tiết sẽ viết khi tới phase này.
+
+---
+
+## 10. Rủi ro
+
+| Rủi ro | Cách giảm |
+|---|---|
+| **Gemini API bản miễn phí có thể dùng nội dung gửi lên để cải thiện sản phẩm.** Với CV có thông tin cá nhân, đây là rủi ro pháp lý. | Chỉ dùng key thuộc project có bật thanh toán, hoặc dùng Vertex AI. Cần anh/chị và bộ phận pháp lý xác nhận (Q2). |
+| Structured output của mỗi provider chỉ hỗ trợ một phần JSON Schema, nên cùng một schema có thể chạy với Gemini nhưng lỗi với provider khác. | Schema đầu ra của LLM giữ ở mức đơn giản (§3.0), mọi kết quả được validate lại bằng code, `eval:cv-ai` chạy trên model thật, `cv-ai:check` chạy cho mỗi provider. |
+| Model bịa dữ liệu khi bóc tách. | Kiểm tra chéo với lớp chữ gốc, đánh dấu trường chưa chắc, người dùng xác nhận ở màn xem lại, eval đo theo từng trường. |
+| Nội dung CV chứa câu lệnh chèn vào (prompt injection). | Bọc dữ liệu trong thẻ, quy tắc ở `instructions`, ép đầu ra theo schema, không cấp tool cho model; có fixture `vi-chen-lenh` để kiểm tra. |
+| Lộ dữ liệu qua log, nhất là object lỗi của AI SDK vốn chứa cả prompt. | Logger chỉ nhận trường trong danh sách cho phép, không log object lỗi thô, có test kiểm tra log. |
+| Ảnh chụp hoặc PDF scan không có lớp chữ nên không kiểm tra chéo được. | Đánh dấu chưa chắc ở mọi trường liên hệ; ghi rõ trong màn xem lại. |
+| Chrome có thể không giữ ký tự PUA trong lớp chữ của PDF sinh ra, làm fixture không tái hiện được lỗi b. | Kiểm tra lớp chữ ngay khi sinh fixture. Nếu không giữ được thì nhúng một icon font giấy phép OFL vào fixture (sẽ hỏi trước khi thêm asset). |
+| Stream bị gom lại khi đi qua BFF hoặc proxy. | Đặt header ở §5.2, kiểm tra thủ công luồng `/summary`. Nếu lỗi xảy ra trước đoạn chữ đầu tiên thì trả JSON lỗi kèm status code; nếu đứt giữa chừng thì UI báo "Bị gián đoạn". |
+| Chi phí và thời gian xử lý khi bóc tách PDF dài, cộng thêm token "thinking" của Gemini 3.x. | Giới hạn 5 trang và 5 MB; đặt mức thinking thấp cho tác vụ nhẹ; Phase 5 đo token thật. |
+| Tên model bị đổi hoặc ngừng hỗ trợ. | Model chỉ khai báo qua env; `cv-ai:check`; hướng dẫn trong README. |
+| TS 7 và các bản major mới (Next 16, Express 5, ESLint 10, Vitest 5) có thể có thay đổi lớn. | Ghim TS 6.0.3, commit lockfile, làm theo docs của đúng bản đã cài. |
+| `x-user-id` do bên gọi tự khai, nên ai có khóa dịch vụ cũng giả được người dùng khác. | Chấp nhận với mô hình service-to-service; xoay vòng khóa và ghi rõ trong INTEGRATION.md. Có thể thêm giới hạn theo phút sau. |
+| Bảng `cv_drafts` chứa nội dung CV. | Bảng này chỉ phục vụ demo; vnejob dùng hệ lưu trữ của họ. Không log nội dung. |
+
+---
+
+## 11. Thay đổi và bổ sung so với SPEC
+
+Những điểm dưới đây là đề xuất của tôi. Anh/chị gạch điểm nào không đồng ý.
+
+1. Dùng TypeScript 6.0.3 thay cho bản mới nhất 7.0.2 (lý do ở §1.3). Dùng tham số `instructions` thay cho `system` (lý do ở §1.4).
+2. Thêm bảng thứ năm `cv_ai_usage_daily` để rate limit nguyên tử. Thêm cột `item` (cho phép null) vào `cv_ai_feedback`.
+3. Mọi response của AI có `requestId` (trong body hoặc header) và header `x-cv-ai-quota-remaining`.
+4. /parse thêm trường bắt buộc `consent=true`, trả thêm `uncertainFields` và `requestId`, giới hạn 5 trang.
+5. Cache key thêm `model`; TTL 30 ngày; `existingSkills` lọc sau khi tra cache.
+6. Mỗi góp ý của /review là một object `{message, field?, example?}`. Có thêm `aiStatus`, nên điểm chấm bằng code vẫn có khi phần LLM lỗi.
+7. /summary và phần LLM của /review chỉ nhận CV đã bỏ thông tin cá nhân (`toCompactCv`).
+8. Thêm env: `CV_AI_SERVICE_API_KEY`, `DATABASE_URL(_TEST)`, `CV_AI_CACHE_TTL_DAYS`, `CV_AI_PARSE_MAX_PAGES`, `API_PORT`, `WEB_PORT`, `CV_AI_API_URL`, `ADMIN_PASSWORD`.
+9. Thêm endpoint `/api/cv-drafts` (chỉ cho demo, nằm ngoài `/api/cv-ai`), `/health` và `/api/cv-ai/openapi.json`.
+10. Kỹ năng dùng danh sách phẳng có `category` thay vì nhóm như JSON Resume. Thêm hai nhóm `language` và `other`.
+11. Với `improve-text` khi `action = "translate"`, `language` là ngôn ngữ đích.
+12. Cổng Postgres 5433, cổng web 3001.
+
+---
+
+## 12. Câu hỏi cần anh/chị trả lời
+
+> **Đã trả lời ngày 2026-11-29:** Q1 đồng ý; Q2 dùng Google Cloud project có bật thanh toán; Q3–Q8 theo phương án mặc định. Chi tiết ở mục "Quyết định khi duyệt" đầu file.
+
+Câu nào cũng có phương án mặc định. Nếu anh/chị trả lời "đồng ý mặc định" thì tôi làm theo phương án đó.
+
+1. **Q1. Duyệt thư viện `unpdf`** (3.1 MB) để lấy lớp chữ PDF phục vụ kiểm tra chéo và đếm trang?
+   *Mặc định: đồng ý.* Nếu không dùng thì không kiểm tra chéo được với PDF, cách sửa lỗi a sẽ yếu đi.
+2. **Q2. API key Gemini** sẽ thuộc project có bật thanh toán chứ không phải bản miễn phí? Bộ phận pháp lý có yêu cầu dùng Vertex AI (để chọn vùng lưu dữ liệu) không? Nếu có thì cần thêm gói `@ai-sdk/google-vertex`.
+   *Mặc định: Gemini API, project có thanh toán.*
+3. **Q3. Model:** `gemini-3.8-flash` cho tác vụ chính và `gemini-3.5-flash-lite` cho tác vụ nhẹ?
+   *Mặc định: đồng ý.*
+4. **Q4. Hạn mức:** mọi tính năng dùng chung một hạn mức, 30 lượt/người/ngày, /parse cũng tính 1 lượt; trúng cache và lỗi do provider không tính. Hay anh/chị muốn đặt hạn mức riêng cho /parse?
+   *Mặc định: dùng chung, 30 lượt.*
+5. **Q5. Mã màu xanh lá chính xác của vnejob** (mã hex)?
+   *Mặc định: tạm dùng `#16a34a`, đổi bằng một biến CSS.*
+6. **Q6. Xuất PDF bằng chức năng in của trình duyệt** (Lưu thành PDF) có đủ cho bản demo không? Nếu cần sinh file PDF ở server thì phải thêm Puppeteer hoặc `@react-pdf/renderer`, đều là thư viện lớn.
+   *Mặc định: dùng chức năng in.*
+7. **Q7. Ngôn ngữ của góp ý trong /review:** phần giải thích luôn viết tiếng Việt (chữ của giao diện), còn câu ví dụ viết theo ngôn ngữ CV?
+   *Mặc định: đồng ý.*
+8. **Q8. Danh mục Ngành nghề, Chuyên môn và Năm kinh nghiệm** đang dùng trên vnejob: anh/chị có gửi được không?
+   *Mặc định: tôi tự soạn khoảng 12 ngành phổ biến, mỗi ngành 4–8 chuyên môn. Năm kinh nghiệm gồm: Chưa có kinh nghiệm, Dưới 1 năm, 1–2 năm, 3–5 năm, 6–10 năm, Trên 10 năm.*

@@ -1,0 +1,26 @@
+# Thư viện cài đặt
+node_modules/
+
+# Biến môi trường: chỉ commit .env.example
+.env
+.env.*
+!.env.example
+
+# Kết quả build
+dist/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Thư mục và file tạm
+tmp/
+.tmp/
+temp/
+coverage/
+eval-results/
+*.log
+
+# Hệ điều hành / editor
+.DS_Store
+.idea/
