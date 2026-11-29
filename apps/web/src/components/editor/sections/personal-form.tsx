@@ -1,0 +1,167 @@
+'use client';
+
+import { GENDERS, GENDER_LABELS, LIMITS, type Basics, type Gender } from '@cv-assist/cv-schema';
+import { ImageUpIcon, Trash2Icon } from 'lucide-react';
+import { useId, useRef } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { resizeAvatarToDataUrl } from '@/lib/image';
+import { Field, TextAreaField, TextField } from '../fields';
+
+const NO_GENDER = 'none';
+
+export function PersonalForm({
+  basics,
+  onChange,
+}: {
+  basics: Basics;
+  onChange: (patch: Partial<Basics>) => void;
+}) {
+  const genderId = useId();
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function handleImage(file: File | undefined) {
+    if (!file) return;
+    try {
+      onChange({ image: await resizeAvatarToDataUrl(file) });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Không xử lý được ảnh.');
+    } finally {
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  }
+
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <TextField
+        label="Họ và tên"
+        value={basics.name}
+        onChange={(name) => onChange({ name })}
+        maxLength={LIMITS.shortText}
+        autoComplete="name"
+        placeholder="Nguyễn Văn A"
+      />
+      <TextField
+        label="Chức danh"
+        value={basics.label}
+        onChange={(label) => onChange({ label })}
+        maxLength={LIMITS.shortText}
+        placeholder="Ví dụ: Kế toán tổng hợp"
+      />
+      <TextField
+        label="Ngày sinh"
+        type="date"
+        value={basics.dateOfBirth}
+        onChange={(dateOfBirth) => onChange({ dateOfBirth })}
+        maxLength={10}
+        hint="Không bắt buộc. Không dùng để đánh giá CV."
+      />
+      <Field label="Giới tính" htmlFor={genderId} hint="Không bắt buộc. Không dùng để đánh giá CV.">
+        <Select
+          value={basics.gender ?? NO_GENDER}
+          onValueChange={(value) =>
+            onChange({ gender: value === NO_GENDER ? null : (value as Gender) })
+          }
+        >
+          <SelectTrigger id={genderId} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_GENDER}>Không hiển thị</SelectItem>
+            {GENDERS.map((g) => (
+              <SelectItem key={g} value={g}>
+                {GENDER_LABELS.vi[g]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+      <TextField
+        label="Email"
+        type="email"
+        value={basics.email}
+        onChange={(email) => onChange({ email })}
+        maxLength={LIMITS.email}
+        autoComplete="email"
+        placeholder="ten@example.com"
+      />
+      <TextField
+        label="Số điện thoại"
+        type="tel"
+        value={basics.phone}
+        onChange={(phone) => onChange({ phone })}
+        maxLength={LIMITS.phone}
+        autoComplete="tel"
+        placeholder="0912 345 678"
+      />
+      <TextField
+        label="Địa chỉ"
+        value={basics.location.address}
+        onChange={(address) => onChange({ location: { ...basics.location, address } })}
+        maxLength={LIMITS.address}
+        autoComplete="street-address"
+        placeholder="Số nhà, đường, phường/xã"
+      />
+      <TextField
+        label="Tỉnh / Thành phố"
+        value={basics.location.city}
+        onChange={(city) => onChange({ location: { ...basics.location, city } })}
+        maxLength={LIMITS.city}
+        placeholder="Hà Nội"
+      />
+
+      <Field label="Ảnh đại diện" className="sm:col-span-2">
+        <div className="flex items-center gap-4">
+          {basics.image ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={basics.image}
+              alt="Ảnh đại diện"
+              className="size-16 rounded-full object-cover ring-1 ring-border"
+            />
+          ) : (
+            <span className="grid size-16 place-items-center rounded-full bg-muted text-muted-foreground">
+              <ImageUpIcon className="size-6" />
+            </span>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()}>
+              {basics.image ? 'Đổi ảnh' : 'Tải ảnh lên'}
+            </Button>
+            {basics.image && (
+              <Button variant="ghost" size="sm" onClick={() => onChange({ image: '' })}>
+                <Trash2Icon /> Xóa ảnh
+              </Button>
+            )}
+          </div>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="sr-only"
+            tabIndex={-1}
+            aria-label="Chọn ảnh đại diện"
+            onChange={(event) => void handleImage(event.target.files?.[0])}
+          />
+        </div>
+      </Field>
+
+      <TextAreaField
+        label="Mục tiêu nghề nghiệp"
+        value={basics.summary}
+        onChange={(summary) => onChange({ summary })}
+        maxLength={LIMITS.summary}
+        rows={5}
+        className="sm:col-span-2"
+        placeholder="2–4 câu: bạn là ai, thế mạnh nổi bật và mong muốn trong công việc tới."
+      />
+    </div>
+  );
+}

@@ -1,0 +1,10 @@
+node_modules
+dist
+.next
+coverage
+package-lock.json
+apps/api/drizzle
+fixtures
+# Tài liệu viết tay: không để Prettier dàn lại bảng và giữ SPEC.md nguyên văn
+docs/**/*.md
+docs/**/*.json

@@ -1,0 +1,27 @@
+name: cv-assist
+
+services:
+  db:
+    # Postgres 18 có sẵn extension pgvector (chưa dùng trong MVP; để dành cho Phase 6)
+    image: pgvector/pgvector:pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cv_assist}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cv_assist}
+      POSTGRES_DB: ${POSTGRES_DB:-cv_assist}
+      TZ: Asia/Ho_Chi_Minh
+    ports:
+      # Chỉ mở trên localhost; cổng ngoài đổi bằng POSTGRES_PORT trong .env
+      - '127.0.0.1:${POSTGRES_PORT:-5433}:5432'
+    volumes:
+      # Từ Postgres 18, volume gắn vào /var/lib/postgresql (không phải .../data)
+      - pgdata:/var/lib/postgresql
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  pgdata:

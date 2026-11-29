@@ -19,7 +19,7 @@
 
 ## Tiến độ
 
-- [ ] Phase 0: khung monorepo, docker compose, UI tĩnh
+- [x] Phase 0: khung monorepo, docker compose, UI tĩnh (xong 2026-11-29)
 - [ ] Phase 1: nền tảng backend (provider, schema, prompts, bảng, rate limit, /skills, /improve-text)
 - [ ] Phase 2: AI hỗ trợ tạo CV (/draft, /summary, /rewrite-bullets và UI gợi ý)
 - [ ] Phase 3: Up CV có sẵn bằng LLM (/parse, fixtures, màn xem lại; lỗi a, b, c)
@@ -64,7 +64,7 @@
 | `drizzle-orm` / `drizzle-kit` / `pg` | 0.45.4 / 0.31.11 / 8.23.1 | như cột trái | |
 | `mammoth` | 1.13.0 | như cột trái | |
 | `vitest` | 5.1.2 | như cột trái | |
-| `eslint` / `eslint-config-next` | 10.x / 16.4.6 | như cột trái | `eslint-config-next` chạy được với eslint >=9. |
+| `eslint` / `eslint-config-next` | 10.x / 16.4.6 | **9.39.5** / 16.4.6 | Plugin của `eslint-config-next` chưa khai báo hỗ trợ ESLint 10 (xem ghi chú Phase 0). |
 | `zod-openapi` | 6.0.3 | như cột trái | Sinh OpenAPI từ `.meta()` có sẵn trong Zod 4, nên package schema không cần phụ thuộc thư viện OpenAPI nào. |
 | Image Postgres | `pgvector/pgvector` có tag pg14 đến pg19 | `pg18` | Chọn bản ổn định đã ra lâu, thay vì pg19 mới nhất. |
 
@@ -406,7 +406,7 @@ Bản MVP chưa dùng tới extension `vector`; Phase 6 sẽ cân nhắc.
 | `/tao-cv` | Chọn cách tạo CV: hai thẻ "Up CV có sẵn" và "AI hỗ trợ tạo CV". |
 | `/tao-cv/ai` | Chọn mẫu (4 thẻ có ảnh minh họa), Ngành nghề, Chuyên môn, Năm kinh nghiệm, rồi nút "Tiếp tục với AI". |
 | `/tao-cv/soan/[draftId]` | Trình soạn: 10 tab, form bên trái, xem trước trực tiếp bên phải. Thanh trên cùng có Ngôn ngữ CV, "Up CV có sẵn", "Lưu bản nháp", "Xuất PDF". |
-| `/tao-cv/soan/[draftId]/in` | Trang in, chỉ chứa bản xem trước. "Xuất PDF" mở trang này rồi gọi `window.print()` (xem Q6). |
+| *(không cần route riêng)* | "Xuất PDF" gọi `window.print()` ngay tại trình soạn; một vùng chỉ hiện khi in chứa bản A4 thật (Q6, đổi lúc làm Phase 0). |
 | `/admin/cv-ai` | Thống kê (Phase 5), bảo vệ bằng mật khẩu. |
 
 - Danh mục Ngành nghề, Chuyên môn và Năm kinh nghiệm dùng dữ liệu tĩnh trong `apps/web/src/data/` (xem Q8).
@@ -589,12 +589,29 @@ Cổng kiểm tra cuối mỗi phase: `npm run db:up && npm run check` phải qu
 
 ### Phase 0: khung monorepo, docker compose, UI tĩnh
 
-- [ ] Root: workspaces, `tsconfig.base.json`, ESLint flat config, Prettier, `.nvmrc`, `.gitignore`, `.env.example`, các script ở §7.
-- [ ] `docker-compose.yml`: dịch vụ `db` (pg18 + pgvector, cổng 5433, healthcheck), file `init.sql` tạo database test.
-- [ ] `packages/cv-schema`: `CvSchema` cùng các schema con, enum, giới hạn, `SECTION_LABELS` vi/en, `createEmptyCv`, CV mẫu. Test: schema nhận CV mẫu, từ chối dữ liệu vượt giới hạn, có đủ nhãn cho mọi mục ở cả hai ngôn ngữ.
-- [ ] `apps/api`: Express app, `GET /health` (gồm `SELECT 1` tới DB), middleware auth và xử lý lỗi, nạp env bằng Zod, Drizzle client và `drizzle.config.ts` (chưa có bảng). Test: auth (thiếu hoặc sai khóa, `x-user-id` sai định dạng) và `/health`.
-- [ ] `apps/web`: Next.js, Tailwind 4, shadcn/ui, theme xanh lá, font tiếng Việt. Ba màn `/tao-cv`, `/tao-cv/ai`, `/tao-cv/soan/demo` chạy trên state cục bộ với CV mẫu tĩnh. Đủ 10 tab với nhãn viết hoa đồng nhất. Xem trước trực tiếp với 4 mẫu. Tiêu đề mục lấy từ `SECTION_LABELS` theo `cv.language` (công tắc chuyển vi/en để tới Phase 4). "Xuất PDF" dùng chức năng in. Hai nút "Lưu bản nháp" và "Up CV có sẵn" hiện ở trạng thái tạm tắt, ghi "Sắp có".
+- [x] Root: workspaces, `tsconfig.base.json`, ESLint flat config, Prettier, `.nvmrc`, `.gitignore`, `.env.example`, các script ở §7.
+- [x] `docker-compose.yml`: dịch vụ `db` (pg18 + pgvector, cổng 5433, healthcheck), file `init.sql` tạo database test.
+- [x] `packages/cv-schema`: `CvSchema` cùng các schema con, enum, giới hạn, `SECTION_LABELS` vi/en, `createEmptyCv`, CV mẫu. Test: schema nhận CV mẫu, từ chối dữ liệu vượt giới hạn, có đủ nhãn cho mọi mục ở cả hai ngôn ngữ.
+- [x] `apps/api`: Express app, `GET /health` (gồm `SELECT 1` tới DB), middleware auth và xử lý lỗi, nạp env bằng Zod, Drizzle client và `drizzle.config.ts` (chưa có bảng). Test: auth (thiếu hoặc sai khóa, `x-user-id` sai định dạng) và `/health`.
+- [x] `apps/web`: Next.js, Tailwind 4, shadcn/ui, theme xanh lá, font tiếng Việt. Ba màn `/tao-cv`, `/tao-cv/ai`, `/tao-cv/soan/demo` chạy trên state cục bộ với CV mẫu tĩnh. Đủ 10 tab với nhãn viết hoa đồng nhất. Xem trước trực tiếp với 4 mẫu. Tiêu đề mục lấy từ `SECTION_LABELS` theo `cv.language` (công tắc chuyển vi/en để tới Phase 4). "Xuất PDF" dùng chức năng in. Hai nút "Lưu bản nháp" và "Up CV có sẵn" hiện ở trạng thái tạm tắt, ghi "Sắp có".
 - **Tự kiểm tra:** chạy `npm i`, `cp .env.example .env`, `npm run db:up`, `npm run dev`. Mở `http://localhost:3001/tao-cv` và đi hết ba màn. Gọi `curl localhost:4000/health` khi có và khi không có `x-api-key`.
+- **Những điểm thực tế khác so với kế hoạch:**
+  - **ESLint 9.39.5, chưa phải 10:** `eslint-config-next` kéo theo `eslint-plugin-react`, `import` và `jsx-a11y`; ba plugin này còn khai báo peer là ESLint ≤ 9, npm báo xung đột khi cài bản 10. Không dùng `--legacy-peer-deps` để ép. npm cảnh báo ESLint 9 đã hết hỗ trợ; xem rủi ro ở §10.
+  - **shadcn (preset Nova, nền Radix):**
+    - dùng gói `cn` (repo `shadcn-ui/cn`) thay cho cặp `clsx` + `tailwind-merge`;
+    - gói `shadcn` nằm trong dependencies vì `globals.css` import `shadcn/tailwind.css`;
+    - có thêm `next-themes`, do component Toaster cần.
+  - **Xuất PDF:** in ngay tại trình soạn. Một vùng chỉ hiện khi in chứa bản A4 thật, nên không cần route `/in` riêng như đã ghi ở §5.1.
+  - **Phần bổ sung:**
+    - `GET /api/cv-ai/status` trả `{ aiEnabled }` để bên gọi biết có nên hiện nút AI;
+    - tham số `?mau=vi|en` ở trình soạn mở sẵn CV mẫu (tiện chia sẻ link demo);
+    - `normalizePhoneVN` và `formatPhone` làm sớm, vì bản xem trước cần định dạng SĐT theo ngôn ngữ.
+  - `/health` cũng yêu cầu `x-api-key`, đúng như mục 10.4 của SPEC ("mọi request").
+  - **Cổng Postgres:** trên máy này, cổng 5433 đang bị một PostgreSQL cài sẵn chiếm, nên file `.env` trên máy dùng 5434. `.env.example` vẫn để mặc định 5433, kèm hướng dẫn đổi cổng.
+  - `next dev` (Next 16) tự sinh file `apps/web/AGENTS.md`, nhắc đọc docs đi kèm trong `node_modules/next/dist/docs/`. File được giữ lại trong repo.
+  - **Hạn chế đã biết:**
+    - Ở hai mẫu 2 cột, khi CV dài hơn 1 trang, nền màu của cột phụ không kéo hết trang 2.
+    - Chrome headless không mô phỏng được màn hình rộng dưới 500px, nên giao diện ở 390px cần kiểm tra tay bằng chế độ thiết bị (device mode) của DevTools.
 
 ### Phase 1: nền tảng backend
 
@@ -695,7 +712,8 @@ Cổng kiểm tra cuối mỗi phase: `npm run db:up && npm run check` phải qu
 | Stream bị gom lại khi đi qua BFF hoặc proxy. | Đặt header ở §5.2, kiểm tra thủ công luồng `/summary`. Nếu lỗi xảy ra trước đoạn chữ đầu tiên thì trả JSON lỗi kèm status code; nếu đứt giữa chừng thì UI báo "Bị gián đoạn". |
 | Chi phí và thời gian xử lý khi bóc tách PDF dài, cộng thêm token "thinking" của Gemini 3.x. | Giới hạn 5 trang và 5 MB; đặt mức thinking thấp cho tác vụ nhẹ; Phase 5 đo token thật. |
 | Tên model bị đổi hoặc ngừng hỗ trợ. | Model chỉ khai báo qua env; `cv-ai:check`; hướng dẫn trong README. |
-| TS 7 và các bản major mới (Next 16, Express 5, ESLint 10, Vitest 5) có thể có thay đổi lớn. | Ghim TS 6.0.3, commit lockfile, làm theo docs của đúng bản đã cài. |
+| TS 7 và các bản major mới (Next 16, Express 5, Vitest 5) có thể có thay đổi lớn. | Ghim TS 6.0.3, commit lockfile, làm theo docs của đúng bản đã cài (Next 16 kèm docs trong `node_modules/next/dist/docs/`). |
+| ESLint 9 đã hết hỗ trợ, nhưng các plugin của `eslint-config-next` chưa hỗ trợ ESLint 10. | ESLint chỉ chạy lúc phát triển, không ảnh hưởng runtime. Mỗi phase kiểm tra lại; khi các plugin khai báo hỗ trợ ESLint 10 thì nâng cấp. |
 | `x-user-id` do bên gọi tự khai, nên ai có khóa dịch vụ cũng giả được người dùng khác. | Chấp nhận với mô hình service-to-service; xoay vòng khóa và ghi rõ trong INTEGRATION.md. Có thể thêm giới hạn theo phút sau. |
 | Bảng `cv_drafts` chứa nội dung CV. | Bảng này chỉ phục vụ demo; vnejob dùng hệ lưu trữ của họ. Không log nội dung. |
 
