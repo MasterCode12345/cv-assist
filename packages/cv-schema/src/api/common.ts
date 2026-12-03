@@ -52,6 +52,7 @@ export const ERROR_CODES = [
   'AI_OUTPUT_INVALID',
   'AI_DISABLED',
   'AI_TIMEOUT',
+  'AI_INTERRUPTED',
   'INTERNAL_ERROR',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
@@ -72,6 +73,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   AI_OUTPUT_INVALID: 502,
   AI_DISABLED: 503,
   AI_TIMEOUT: 504,
+  AI_INTERRUPTED: 502,
   INTERNAL_ERROR: 500,
 };
 
@@ -93,6 +95,7 @@ export const ERROR_MESSAGES_VI: Record<ErrorCode, string> = {
   AI_OUTPUT_INVALID: 'AI trả kết quả không hợp lệ, vui lòng thử lại.',
   AI_DISABLED: 'Tính năng AI đang tạm tắt.',
   AI_TIMEOUT: 'AI phản hồi quá lâu, vui lòng thử lại.',
+  AI_INTERRUPTED: 'AI bị gián đoạn khi đang viết. Vui lòng bấm Thử lại.',
   INTERNAL_ERROR: 'Đã có lỗi xảy ra, vui lòng thử lại sau.',
 };
 

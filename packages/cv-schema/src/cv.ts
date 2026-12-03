@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { GENDERS, LANGUAGES, SKILL_CATEGORIES, SKILL_LEVELS, TEMPLATES } from './enums.js';
+import {
+  FLUENCY_LEVELS,
+  GENDERS,
+  LANGUAGES,
+  SKILL_CATEGORIES,
+  SKILL_LEVELS,
+  TEMPLATES,
+} from './enums.js';
 import { LIMITS } from './limits.js';
 import {
   FullDateSchema,
@@ -95,6 +102,17 @@ export const SkillSchema = z.object({
   level: z.enum(SKILL_LEVELS).nullable().default(null),
 });
 
+/** Khối Ngoại ngữ trong tab Kỹ năng (JSON Resume: languages). */
+export const LanguageItemSchema = z.object({
+  id: IdSchema,
+  /** Tên ngoại ngữ, ví dụ "Tiếng Anh" / "English". */
+  language: text(LIMITS.languageName),
+  /** Trình độ: Cơ bản, Giao tiếp, Khá, Thành thạo, Bản ngữ; null = chưa chọn. */
+  fluency: z.enum(FLUENCY_LEVELS).nullable().default(null),
+  /** Chứng chỉ kèm điểm (mở rộng), ví dụ "IELTS 7.0", "TOEIC 850", "JLPT N2". */
+  certificate: text(LIMITS.languageCertificate),
+});
+
 /** Tab Chứng chỉ (JSON Resume: certificates). */
 export const CertificateSchema = z.object({
   id: IdSchema,
@@ -179,6 +197,7 @@ export const CvSchema = z.object({
   work: z.array(WorkSchema).max(LIMITS.items.work).default([]),
   education: z.array(EducationSchema).max(LIMITS.items.education).default([]),
   skills: z.array(SkillSchema).max(LIMITS.items.skills).default([]),
+  languages: z.array(LanguageItemSchema).max(LIMITS.items.languages).default([]),
   certificates: z.array(CertificateSchema).max(LIMITS.items.certificates).default([]),
   awards: z.array(AwardSchema).max(LIMITS.items.awards).default([]),
   projects: z.array(ProjectSchema).max(LIMITS.items.projects).default([]),
@@ -194,6 +213,7 @@ export type Profile = z.output<typeof ProfileSchema>;
 export type Work = z.output<typeof WorkSchema>;
 export type Education = z.output<typeof EducationSchema>;
 export type Skill = z.output<typeof SkillSchema>;
+export type LanguageItem = z.output<typeof LanguageItemSchema>;
 export type Certificate = z.output<typeof CertificateSchema>;
 export type Award = z.output<typeof AwardSchema>;
 export type Project = z.output<typeof ProjectSchema>;
@@ -206,6 +226,7 @@ export const LIST_SECTION_SCHEMAS = {
   work: WorkSchema,
   education: EducationSchema,
   skills: SkillSchema,
+  languages: LanguageItemSchema,
   certificates: CertificateSchema,
   awards: AwardSchema,
   projects: ProjectSchema,

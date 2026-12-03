@@ -5,7 +5,7 @@ import { createApp, type AppDeps } from '../../src/app.js';
 import { createLogger, type Logger } from '../../src/lib/logger.js';
 import type { Stores } from '../../src/services/stores.js';
 import { createMemoryStores } from './memory-stores.js';
-import { createMockModels, createTestGateway, type DoGenerate } from './mock-ai.js';
+import { createMockModels, createTestGateway, type DoGenerate, type DoStream } from './mock-ai.js';
 import type { ModelTier } from '../../src/ai/providers.js';
 
 export const TEST_API_KEY = 'test-service-key-0123456789abcdef';
@@ -38,6 +38,7 @@ export function createTestApp(overrides: Partial<AppDeps> = {}): Express {
 
 export interface AiTestContextOptions<S extends Stores> {
   doGenerate?: Partial<Record<ModelTier, DoGenerate>>;
+  doStream?: Partial<Record<ModelTier, DoStream>>;
   limit?: number;
   aiEnabled?: boolean;
   stores?: S;
@@ -50,7 +51,7 @@ export function createAiTestContext<S extends Stores = ReturnType<typeof createM
 ) {
   const stores = (options.stores ?? createMemoryStores()) as S;
   const { logger, lines } = createMemoryLogger();
-  const models = createMockModels(options.doGenerate);
+  const models = createMockModels(options.doGenerate, options.doStream);
   const app = createApp({
     env: { ...TEST_ENV, CV_AI_DAILY_LIMIT_PER_USER: options.limit ?? 30 },
     logger,

@@ -44,15 +44,32 @@ npm run dev        # build schema, rồi chạy song song: schema (watch), api, 
 ```bash
 npm run cv-ai:check    # gọi thử 1 request rất nhỏ cho mỗi model (fast, main): key và tên model dùng được không
 npm run cv-ai:probe -- --models=gemini-3.8-flash,gemini-3.5-flash-lite   # đo nhiều model, mỗi model 1 lần
-npm run smoke:cv-ai    # /skills (2 lần, lần 2 lấy từ cache) + /improve-text với đủ 4 action
+npm run smoke:cv-ai    # đủ 8 bước: skills, fix, professional, shorten, translate, draft, summary, rewrite
+npm run smoke:cv-ai -- --only=draft,summary,rewrite   # chỉ chạy vài bước để tiết kiệm lượt
 ```
 
 - **Cần:** đã điền key vào `.env`, đã chạy `npm run db:up` và `npm run db:migrate`.
 - **Smoke test chỉ dùng dữ liệu giả** viết sẵn trong `apps/api/src/scripts/smoke-cv-ai.ts`. Nó in văn bản trước/sau để đánh giá chất lượng tiếng Việt, kèm model, số token và thời gian xử lý đọc từ `cv_ai_requests`.
-- **Chi phí:** mỗi lần chạy tốn khoảng 5 lượt gọi model và dùng một `x-user-id` mới.
+- **Chi phí:** chạy đủ 8 bước tốn khoảng 8 lượt gọi model (bước skills gọi 2 lần nhưng lần 2 lấy từ cache) và dùng một `x-user-id` mới. Key miễn phí chỉ có khoảng 20 lượt/ngày cho mỗi model, nên dùng `--only=`.
+- **Bước rewrite** kiểm tra luôn: mọi con số trong gạch đầu dòng phải có trong mô tả gốc.
 - **Key bản miễn phí:** giới hạn số lượt mỗi phút rất thấp, nên có thể gặp `AI_BUSY` (503). Đợi một phút rồi chạy lại.
 
-- Web: http://localhost:3001/tao-cv. Thêm `?mau=vi` hoặc `?mau=en` vào URL trình soạn (`/tao-cv/soan/demo?mau=vi`) để mở sẵn CV mẫu (dữ liệu giả).
+### Chạy giao diện với model giả (không tốn lượt)
+
+```bash
+CV_AI_PROVIDER=mock CV_AI_MODEL=mock-main CV_AI_MODEL_FAST=mock-fast npm run dev
+```
+
+- Mọi nút AI trả nội dung mẫu cố định; `/summary` vẫn stream từng đoạn để thấy chữ hiện dần.
+- Bước gạch đầu dòng cố tình "bịa" con số 30% để thấy lớp chặn số đổi nó thành `[X%]`.
+- Không dùng được khi `NODE_ENV=production`.
+
+### Mở giao diện
+
+- Web: http://localhost:3001/tao-cv. Luồng chính: "AI hỗ trợ tạo CV" → chọn ngành, chuyên môn, số năm → "Tiếp tục với AI" (tạo bản nháp, mở trình soạn kèm bước gợi ý).
+- Bản nháp lưu theo cookie ẩn danh `cv_demo_uid` của trình duyệt; mở lại bằng đường dẫn `/tao-cv/soan/<id>`.
+- `/tao-cv/soan/demo?mau=vi` hoặc `?mau=en` mở trình soạn với CV mẫu (dữ liệu giả, chưa lưu).
+- Trình duyệt chỉ gọi `/api/cv-ai/*` và `/api/cv-drafts/*` của chính web (BFF). Route handler phía server gắn `x-api-key` và `x-user-id` rồi chuyển sang api; khóa không bao giờ xuống trình duyệt. Web cần `CV_AI_API_URL` và `CV_AI_SERVICE_API_KEY` trong `.env`.
 - API: http://localhost:4000. Mọi request phải có header `x-api-key`; các route `/api/*` cần thêm `x-user-id`:
 
 ```bash
@@ -93,7 +110,9 @@ apps/api/            Express 5: src/{app,server,container}.ts, config/, middlewa
   src/features/             endpoint /api/cv-ai/* và /api/cv-drafts
   drizzle/                  migration SQL
 apps/web/            Next.js 16 (App Router), Tailwind 4, shadcn/ui
-  src/components/editor/    trình soạn CV (tab, form)
+  src/app/api/[...path]/    BFF: chuyển request sang api, gắn khóa dịch vụ ở phía server
+  src/components/editor/    trình soạn CV (tab, form, lưu bản nháp)
+  src/components/cv-ai/     component AI chép sang dự án khác được (xem INTEGRATION.md §7)
   src/components/preview/   bản xem trước A4 với 4 mẫu, dùng cho cả Xuất PDF
 packages/cv-schema/  CvSchema, nhãn vi/en, định dạng ngày/SĐT, mã lỗi chung, CV mẫu
 docker/              script khởi tạo Postgres (tạo database test)

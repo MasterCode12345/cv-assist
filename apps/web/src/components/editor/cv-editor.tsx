@@ -4,22 +4,29 @@ import {
   EDITOR_TABS,
   LANGUAGE_LABELS,
   TEMPLATE_OPTIONS,
+  createListItem,
   type Basics,
   type Cv,
   type EditorTabId,
+  type SkillCategory,
   type Template,
 } from '@cv-assist/cv-schema';
 import { SAMPLE_CV_EN, SAMPLE_CV_VI } from '@cv-assist/cv-schema/samples';
 import {
-  ChevronDownIcon,
   FileDownIcon,
   FileUpIcon,
   FlaskConicalIcon,
+  InfoIcon,
+  Loader2Icon,
+  MoreHorizontalIcon,
   SaveIcon,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { CvAiProvider, useCvAi } from '@/components/cv-ai/ai-context';
+import { DraftSuggestions, type DraftSelection } from '@/components/cv-ai/draft-suggestions';
 import { CvPreview } from '@/components/preview/cv-preview';
 import { ScaledPreview } from '@/components/preview/scaled-preview';
 import { Badge } from '@/components/ui/badge';
@@ -29,6 +36,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
@@ -39,9 +47,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { yearsLabel } from '@/data/orientation';
+import { createDraft, updateDraft } from '@/lib/drafts-client';
 import { cn } from '@/lib/utils';
+import { EditorCvContext } from './editor-context';
 import {
   ActivitiesForm,
   AwardsForm,
@@ -51,19 +60,21 @@ import {
   ProjectsForm,
 } from './sections/list-sections';
 import { PersonalForm } from './sections/personal-form';
-import { InterestsForm, SkillsForm } from './sections/skills-interests';
+import { InterestsForm, LanguagesForm, SkillsForm } from './sections/skills-interests';
 
 const TAB_INTRO: Record<Exclude<EditorTabId, 'preview'>, string> = {
   personal: 'Thông tin liên hệ và mục tiêu nghề nghiệp.',
   experience: 'Liệt kê công việc từ gần nhất đến xa nhất.',
   education: 'Trường, chuyên ngành và bằng cấp.',
-  skills: 'Kỹ năng chuyên môn, công cụ và kỹ năng mềm.',
-  certificates: 'Chứng chỉ nghề nghiệp, ngoại ngữ, tin học…',
+  skills: 'Kỹ năng chuyên môn, công cụ, kỹ năng mềm và ngoại ngữ.',
+  certificates: 'Chứng chỉ nghề nghiệp, tin học…',
   awards: 'Giải thưởng, danh hiệu, học bổng.',
   projects: 'Dự án tiêu biểu, kể cả dự án cá nhân.',
   activities: 'Hoạt động ngoại khóa, tình nguyện, câu lạc bộ.',
   interests: 'Sở thích cá nhân (không bắt buộc).',
 };
+
+const LEAVE_MESSAGE = 'Bạn có thay đổi chưa lưu. Rời trang và bỏ các thay đổi này?';
 
 function hasContent(cv: Cv): boolean {
   const { basics } = cv;
@@ -76,6 +87,7 @@ function hasContent(cv: Cv): boolean {
     cv.work.length ||
     cv.education.length ||
     cv.skills.length ||
+    cv.languages.length ||
     cv.certificates.length ||
     cv.awards.length ||
     cv.projects.length ||
@@ -84,23 +96,43 @@ function hasContent(cv: Cv): boolean {
   );
 }
 
-/** Nút tạm tắt kèm chú thích "Sắp có" (nút disabled không nhận hover nên bọc trong span). */
-function ComingSoon({ children, note }: { children: ReactNode; note: string }) {
+const sameName = (a: string, b: string) =>
+  a.trim().toLocaleLowerCase('vi') === b.trim().toLocaleLowerCase('vi');
+
+export interface CvEditorProps {
+  initialCv: Cv;
+  /** null = bản nháp tạm (chưa lưu lần nào); bấm Lưu sẽ tạo bản nháp mới. */
+  draftId: string | null;
+  savedAt?: string;
+  /** Hiện bước gợi ý của AI (vừa tạo từ "Tiếp tục với AI"). */
+  suggest?: boolean;
+}
+
+export function CvEditor(props: CvEditorProps) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span tabIndex={0} className="inline-flex rounded-lg">
-          {children}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>{note}</TooltipContent>
-    </Tooltip>
+    <CvAiProvider>
+      <EditorInner {...props} />
+    </CvAiProvider>
   );
 }
 
-export function CvEditor({ initialCv }: { initialCv: Cv }) {
+function EditorInner({
+  initialCv,
+  draftId,
+  savedAt: initialSavedAt,
+  suggest = false,
+}: CvEditorProps) {
+  const router = useRouter();
+  const { enabled: aiEnabled, quota } = useCvAi();
   const [cv, setCv] = useState<Cv>(initialCv);
   const [tab, setTab] = useState<EditorTabId>('personal');
+  const [savedJson, setSavedJson] = useState(() => JSON.stringify(initialCv));
+  const [savedAt, setSavedAt] = useState<string | null>(initialSavedAt ?? null);
+  const [saving, setSaving] = useState(false);
+  const [showSuggestions, setShowSuggestions] = useState(suggest);
+
+  const json = useMemo(() => JSON.stringify(cv), [cv]);
+  const dirty = json !== savedJson;
 
   const patch = useCallback((changes: Partial<Cv>) => setCv((c) => ({ ...c, ...changes })), []);
   const patchBasics = useCallback(
@@ -108,11 +140,130 @@ export function CvEditor({ initialCv }: { initialCv: Cv }) {
     [],
   );
 
+  // ---- Lưu bản nháp --------------------------------------------------------------------
+  const save = useCallback(async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      if (!draftId) {
+        const draft = await createDraft(cv);
+        setSavedJson(JSON.stringify(cv));
+        toast.success('Đã lưu bản nháp.');
+        router.replace(`/tao-cv/soan/${draft.id}`);
+      } else {
+        const draft = await updateDraft(draftId, cv);
+        setSavedJson(JSON.stringify(cv));
+        setSavedAt(draft.updatedAt);
+        toast.success('Đã lưu bản nháp.');
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Không lưu được bản nháp.');
+    } finally {
+      setSaving(false);
+    }
+  }, [cv, draftId, router, saving]);
+
+  const saveRef = useRef(save);
+  useEffect(() => {
+    saveRef.current = save;
+  }, [save]);
+
+  // Ctrl/⌘ + S để lưu
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        void saveRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Cảnh báo khi rời trang mà còn thay đổi chưa lưu (tải lại/đóng tab và bấm link trong ứng dụng)
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    const onClick = (event: MouseEvent) => {
+      const anchor = (event.target as Element | null)?.closest?.('a[href]');
+      const href = anchor?.getAttribute('href');
+      if (!anchor || !href || href.startsWith('#') || anchor.getAttribute('target') === '_blank')
+        return;
+      if (!window.confirm(LEAVE_MESSAGE)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    document.addEventListener('click', onClick, true);
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      document.removeEventListener('click', onClick, true);
+    };
+  }, [dirty]);
+
+  // ---- CV mẫu (dữ liệu giả) ------------------------------------------------------------
   function loadSample(sample: Cv) {
     if (hasContent(cv) && !window.confirm('Thay toàn bộ nội dung đang soạn bằng CV mẫu?')) return;
     // Giữ mẫu và định hướng người dùng đã chọn; lấy ngôn ngữ của CV mẫu
     setCv({ ...sample, template: cv.template, target: cv.target });
     toast.success(`Đã nạp CV mẫu (${LANGUAGE_LABELS[sample.language]}).`);
+  }
+
+  // ---- Gợi ý của AI ----------------------------------------------------------------------
+  function closeSuggestions() {
+    setShowSuggestions(false);
+    // Bỏ ?goi-y=1 để tải lại trang không gọi /draft lần nữa
+    window.history.replaceState(null, '', window.location.pathname);
+  }
+
+  function applyDraft(selection: DraftSelection) {
+    const previous = cv;
+    setCv((c) => ({
+      ...c,
+      basics: {
+        ...c.basics,
+        ...(selection.title ? { label: selection.title } : {}),
+        ...(selection.summary ? { summary: selection.summary } : {}),
+      },
+      skills: [
+        ...c.skills,
+        ...selection.skills
+          .filter((s) => !c.skills.some((own) => sameName(own.name, s.name)))
+          .map((s) => createListItem('skills', s)),
+      ],
+      certificates: [
+        ...c.certificates,
+        ...selection.certificates.map((cert) =>
+          createListItem('certificates', { name: cert.name, issuer: cert.issuer }),
+        ),
+      ],
+    }));
+    closeSuggestions();
+    toast.success('Đã điền các gợi ý bạn chọn vào CV.', {
+      action: { label: 'Hoàn tác', onClick: () => setCv(previous) },
+    });
+  }
+
+  function addSkill(name: string, category: SkillCategory): string {
+    const item = createListItem('skills', { name, category });
+    setCv((c) => ({ ...c, skills: [...c.skills, item] }));
+    return item.id;
+  }
+  function removeSkill(id: string) {
+    setCv((c) => ({ ...c, skills: c.skills.filter((s) => s.id !== id) }));
+  }
+
+  function changeTab(value: string) {
+    setTab(value as EditorTabId);
+    requestAnimationFrame(() =>
+      document
+        .getElementById(`tab-${value}`)
+        ?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }),
+    );
   }
 
   const targetSummary = [
@@ -123,13 +274,22 @@ export function CvEditor({ initialCv }: { initialCv: Cv }) {
     .filter(Boolean)
     .join(' · ');
   const onPreviewTab = tab === 'preview';
+  const saveStatus = saving
+    ? 'Đang lưu…'
+    : dirty
+      ? 'Có thay đổi chưa lưu'
+      : savedAt
+        ? `Đã lưu lúc ${new Date(savedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
+        : draftId
+          ? 'Đã lưu'
+          : 'Chưa lưu';
 
   return (
-    <>
+    <EditorCvContext.Provider value={cv}>
       <div className="print:hidden">
         <div className="border-b bg-white">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-4 py-3">
-            <div className="mr-auto min-w-0">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+            <div className="min-w-0 flex-1 basis-56">
               <h1 className="text-lg font-semibold">Trình soạn CV</h1>
               <p className="truncate text-xs text-muted-foreground">
                 {targetSummary || (
@@ -137,59 +297,72 @@ export function CvEditor({ initialCv }: { initialCv: Cv }) {
                     Chọn định hướng nghề nghiệp
                   </Link>
                 )}
+                {' · '}
+                <span
+                  className={cn(dirty && 'font-medium text-amber-700')}
+                  suppressHydrationWarning
+                >
+                  {saveStatus}
+                </span>
               </p>
             </div>
 
-            <Select
-              value={cv.template}
-              onValueChange={(value) => patch({ template: value as Template })}
-            >
-              <SelectTrigger className="w-44" aria-label="Mẫu CV">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {TEMPLATE_OPTIONS.map((t) => (
-                  <SelectItem key={t.id} value={t.id}>
-                    Mẫu: {t.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex flex-wrap items-center gap-2">
+              <Select
+                value={cv.template}
+                onValueChange={(value) => patch({ template: value as Template })}
+              >
+                <SelectTrigger className="w-40" aria-label="Mẫu CV">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TEMPLATE_OPTIONS.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>
+                      Mẫu: {t.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-            <Badge variant="outline" className="h-8 px-3">
-              Ngôn ngữ CV: {LANGUAGE_LABELS[cv.language]}
-            </Badge>
+              <Badge variant="outline" className="h-8 px-3">
+                CV: {LANGUAGE_LABELS[cv.language]}
+              </Badge>
 
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline">
-                  <FlaskConicalIcon /> Nạp CV mẫu <ChevronDownIcon />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuLabel>Dữ liệu giả để thử giao diện</DropdownMenuLabel>
-                <DropdownMenuItem onSelect={() => loadSample(SAMPLE_CV_VI)}>
-                  CV mẫu tiếng Việt
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => loadSample(SAMPLE_CV_EN)}>
-                  CV mẫu tiếng Anh
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="icon" aria-label="Thêm tùy chọn">
+                    <MoreHorizontalIcon />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuLabel className="flex items-center gap-2">
+                    <FlaskConicalIcon className="size-4" /> CV mẫu (dữ liệu giả)
+                  </DropdownMenuLabel>
+                  <DropdownMenuItem onSelect={() => loadSample(SAMPLE_CV_VI)}>
+                    CV mẫu tiếng Việt
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => loadSample(SAMPLE_CV_EN)}>
+                    CV mẫu tiếng Anh
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem disabled>
+                    <FileUpIcon /> Up CV có sẵn (sắp có)
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
 
-            <ComingSoon note="Sắp có: tải CV lên để tự điền thông tin">
-              <Button variant="outline" disabled>
-                <FileUpIcon /> Up CV có sẵn
+              <Button
+                variant="outline"
+                onClick={() => void save()}
+                disabled={saving || (!dirty && draftId !== null)}
+              >
+                {saving ? <Loader2Icon className="animate-spin" /> : <SaveIcon />}
+                {saving ? 'Đang lưu…' : 'Lưu bản nháp'}
               </Button>
-            </ComingSoon>
-            <ComingSoon note="Sắp có: lưu bản nháp vào hệ thống">
-              <Button variant="outline" disabled>
-                <SaveIcon /> Lưu bản nháp
+              <Button onClick={() => window.print()}>
+                <FileDownIcon /> Xuất PDF
               </Button>
-            </ComingSoon>
-            <Button onClick={() => window.print()}>
-              <FileDownIcon /> Xuất PDF
-            </Button>
+            </div>
           </div>
         </div>
 
@@ -200,84 +373,121 @@ export function CvEditor({ initialCv }: { initialCv: Cv }) {
               'lg:grid-cols-[minmax(0,1fr)_420px] xl:grid-cols-[minmax(0,1fr)_480px]',
           )}
         >
-          <Tabs
-            value={tab}
-            onValueChange={(value) => setTab(value as EditorTabId)}
-            className="min-w-0"
-          >
-            {/* 10 tab: cho xuống dòng; ghi đè chiều cao cố định (h-8) của TabsList mặc định */}
-            <TabsList className="w-full flex-wrap justify-start gap-0.5 group-data-horizontal/tabs:h-auto">
-              {EDITOR_TABS.map((t) => (
-                <TabsTrigger key={t.id} value={t.id} className="h-8 flex-none px-2.5">
-                  {t.label}
-                </TabsTrigger>
+          <div className="min-w-0 space-y-4">
+            {aiEnabled === false && (
+              <p className="flex items-center gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
+                <InfoIcon className="size-4 shrink-0" />
+                Tính năng AI đang tạm tắt. Bạn vẫn soạn và lưu CV bình thường.
+              </p>
+            )}
+            {aiEnabled === true && quota && (
+              <p
+                className={cn(
+                  'text-xs',
+                  quota.remaining === 0 ? 'font-medium text-amber-700' : 'text-muted-foreground',
+                )}
+              >
+                {quota.remaining === 0
+                  ? 'Bạn đã dùng hết lượt AI hôm nay. Lượt dùng được làm mới lúc 00:00.'
+                  : `Còn ${quota.remaining}/${quota.limit} lượt AI hôm nay.`}
+              </p>
+            )}
+            {showSuggestions && (
+              <DraftSuggestions cv={cv} onApply={applyDraft} onClose={closeSuggestions} />
+            )}
+
+            <Tabs value={tab} onValueChange={changeTab} className="min-w-0">
+              {/* Một hàng cuộn ngang trên mọi màn hình */}
+              <TabsList className="w-full flex-nowrap justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:thin] group-data-horizontal/tabs:h-10">
+                {EDITOR_TABS.map((t) => (
+                  <TabsTrigger
+                    key={t.id}
+                    id={`tab-${t.id}`}
+                    value={t.id}
+                    className="h-8 flex-none px-3"
+                  >
+                    {t.label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+
+              {EDITOR_TABS.filter((t) => t.id !== 'preview').map((t) => (
+                <TabsContent key={t.id} value={t.id} className="mt-4">
+                  <section className="space-y-5 rounded-xl border bg-card p-4 sm:p-5">
+                    <div>
+                      <h2 className="font-semibold">{t.label}</h2>
+                      <p className="text-sm text-muted-foreground">
+                        {TAB_INTRO[t.id as Exclude<EditorTabId, 'preview'>]}
+                      </p>
+                    </div>
+                    {t.id === 'personal' && (
+                      <PersonalForm basics={cv.basics} onChange={patchBasics} />
+                    )}
+                    {t.id === 'experience' && (
+                      <ExperienceForm items={cv.work} onChange={(work) => patch({ work })} />
+                    )}
+                    {t.id === 'education' && (
+                      <EducationForm
+                        items={cv.education}
+                        onChange={(education) => patch({ education })}
+                      />
+                    )}
+                    {t.id === 'skills' && (
+                      <>
+                        <SkillsForm
+                          items={cv.skills}
+                          onChange={(skills) => patch({ skills })}
+                          onSuggestAdd={addSkill}
+                          onSuggestRemove={removeSkill}
+                        />
+                        <LanguagesForm
+                          items={cv.languages}
+                          onChange={(languages) => patch({ languages })}
+                        />
+                      </>
+                    )}
+                    {t.id === 'certificates' && (
+                      <CertificatesForm
+                        items={cv.certificates}
+                        onChange={(certificates) => patch({ certificates })}
+                      />
+                    )}
+                    {t.id === 'awards' && (
+                      <AwardsForm items={cv.awards} onChange={(awards) => patch({ awards })} />
+                    )}
+                    {t.id === 'projects' && (
+                      <ProjectsForm
+                        items={cv.projects}
+                        onChange={(projects) => patch({ projects })}
+                      />
+                    )}
+                    {t.id === 'activities' && (
+                      <ActivitiesForm
+                        items={cv.activities}
+                        onChange={(activities) => patch({ activities })}
+                      />
+                    )}
+                    {t.id === 'interests' && (
+                      <InterestsForm
+                        items={cv.interests}
+                        onChange={(interests) => patch({ interests })}
+                      />
+                    )}
+                  </section>
+                </TabsContent>
               ))}
-            </TabsList>
 
-            {EDITOR_TABS.filter((t) => t.id !== 'preview').map((t) => (
-              <TabsContent key={t.id} value={t.id} className="mt-4">
-                <section className="space-y-5 rounded-xl border bg-card p-5">
-                  <div>
-                    <h2 className="font-semibold">{t.label}</h2>
-                    <p className="text-sm text-muted-foreground">
-                      {TAB_INTRO[t.id as Exclude<EditorTabId, 'preview'>]}
-                    </p>
-                  </div>
-                  {t.id === 'personal' && (
-                    <PersonalForm basics={cv.basics} onChange={patchBasics} />
-                  )}
-                  {t.id === 'experience' && (
-                    <ExperienceForm items={cv.work} onChange={(work) => patch({ work })} />
-                  )}
-                  {t.id === 'education' && (
-                    <EducationForm
-                      items={cv.education}
-                      onChange={(education) => patch({ education })}
-                    />
-                  )}
-                  {t.id === 'skills' && (
-                    <SkillsForm items={cv.skills} onChange={(skills) => patch({ skills })} />
-                  )}
-                  {t.id === 'certificates' && (
-                    <CertificatesForm
-                      items={cv.certificates}
-                      onChange={(certificates) => patch({ certificates })}
-                    />
-                  )}
-                  {t.id === 'awards' && (
-                    <AwardsForm items={cv.awards} onChange={(awards) => patch({ awards })} />
-                  )}
-                  {t.id === 'projects' && (
-                    <ProjectsForm
-                      items={cv.projects}
-                      onChange={(projects) => patch({ projects })}
-                    />
-                  )}
-                  {t.id === 'activities' && (
-                    <ActivitiesForm
-                      items={cv.activities}
-                      onChange={(activities) => patch({ activities })}
-                    />
-                  )}
-                  {t.id === 'interests' && (
-                    <InterestsForm
-                      items={cv.interests}
-                      onChange={(interests) => patch({ interests })}
-                    />
-                  )}
-                </section>
+              <TabsContent value="preview" className="mt-4">
+                <div className="mx-auto max-w-[820px] space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    Bản xem trước khổ A4. Bấm “Xuất PDF” rồi chọn “Lưu thành PDF” trong hộp thoại
+                    in.
+                  </p>
+                  <ScaledPreview cv={cv} />
+                </div>
               </TabsContent>
-            ))}
-
-            <TabsContent value="preview" className="mt-4">
-              <div className="mx-auto max-w-[820px] space-y-3">
-                <p className="text-sm text-muted-foreground">
-                  Bản xem trước khổ A4. Bấm “Xuất PDF” rồi chọn “Lưu thành PDF” trong hộp thoại in.
-                </p>
-                <ScaledPreview cv={cv} />
-              </div>
-            </TabsContent>
-          </Tabs>
+            </Tabs>
+          </div>
 
           {!onPreviewTab && (
             <aside className="hidden lg:block" aria-label="Xem trước trực tiếp">
@@ -294,6 +504,6 @@ export function CvEditor({ initialCv }: { initialCv: Cv }) {
       <div className="hidden print:block">
         <CvPreview cv={cv} />
       </div>
-    </>
+    </EditorCvContext.Provider>
   );
 }

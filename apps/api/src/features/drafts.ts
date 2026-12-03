@@ -4,6 +4,7 @@ import {
   DraftInputSchema,
   DraftListResponseSchema,
   DraftSchema,
+  upgradeLegacyCv,
   type Draft,
 } from '@cv-assist/cv-schema';
 import express, { type Router } from 'express';
@@ -18,7 +19,8 @@ const toDraft = (draft: StoredDraft): Draft =>
   DraftSchema.parse({
     id: draft.id,
     title: draft.title,
-    cv: draft.cv,
+    // Bản nháp lưu trước Phase 2 có thể còn nhóm kỹ năng "language" cũ
+    cv: upgradeLegacyCv(draft.cv),
     createdAt: draft.createdAt.toISOString(),
     updatedAt: draft.updatedAt.toISOString(),
   });
@@ -44,8 +46,8 @@ export function createDraftsRouter(deps: Pick<FeatureDeps, 'stores'>): Router {
         drafts: list.map((d) => ({
           id: d.id,
           title: d.title,
-          language: d.cv.language,
-          template: d.cv.template,
+          language: d.cv.language ?? 'vi',
+          template: d.cv.template ?? 'modern',
           updatedAt: d.updatedAt.toISOString(),
         })),
       }),

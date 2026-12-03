@@ -70,6 +70,21 @@ describe('parseEnv: cấu hình AI', () => {
     }
   });
 
+  it('bắt lỗi gõ tên model (ví dụ dán thừa "CV_AI_MODEL=")', () => {
+    expect(() =>
+      parseEnv({
+        ...BASE,
+        CV_AI_ENABLED: 'true',
+        CV_AI_MODEL: 'CV_AI_MODEL=gemini-3.5-flash-lite',
+        CV_AI_MODEL_FAST: 'gemini-3.5-flash-lite',
+        GOOGLE_GENERATIVE_AI_API_KEY: FAKE_GEMINI_KEY,
+      }),
+    ).toThrow(/CV_AI_MODEL: Tên model chỉ gồm chữ, số/);
+    expect(
+      parseEnv({ ...BASE, CV_AI_MODEL: 'models/gemini-3.5-flash-lite:latest' }).CV_AI_MODEL,
+    ).toBe('models/gemini-3.5-flash-lite:latest');
+  });
+
   it.each([
     ['hạn mức âm', { CV_AI_DAILY_LIMIT_PER_USER: '-1' }],
     ['TTL cache 0 ngày', { CV_AI_CACHE_TTL_DAYS: '0' }],

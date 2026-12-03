@@ -1,5 +1,11 @@
 import {
+  AiDraftRequestSchema,
+  AiDraftResponseSchema,
   AiStatusResponseSchema,
+  RewriteBulletsRequestSchema,
+  RewriteBulletsResponseSchema,
+  SummaryRequestSchema,
+  SummaryStreamEventSchema,
   DraftIdSchema,
   DraftInputSchema,
   DraftListResponseSchema,
@@ -121,6 +127,58 @@ export function buildOpenApiDocument(): ReturnType<typeof createDocument> {
               description: 'Đoạn văn đã cải thiện (chỉ là đề xuất; giao diện không tự ghi đè).',
               headers: aiResponseHeaders,
               content: json(ImproveTextResponseSchema),
+            },
+            ...aiErrors,
+          },
+        },
+      },
+      '/api/cv-ai/draft': {
+        post: {
+          summary:
+            'Gợi ý chức danh, mục tiêu nghề nghiệp, kỹ năng và chứng chỉ (sau "Tiếp tục với AI")',
+          description:
+            'Model main, tự chuyển sang model fast nếu quá tải/hết giờ. Chỉ là gợi ý: người dùng chọn cái nào thì giao diện mới điền cái đó. Con số trong mục tiêu không có trong input bị thay bằng placeholder [X].',
+          requestParams: { header: userHeader },
+          requestBody: { content: json(AiDraftRequestSchema) },
+          responses: {
+            '200': {
+              description: 'Các gợi ý.',
+              headers: aiResponseHeaders,
+              content: json(AiDraftResponseSchema),
+            },
+            ...aiErrors,
+          },
+        },
+      },
+      '/api/cv-ai/summary': {
+        post: {
+          summary: 'Viết mục tiêu nghề nghiệp (stream)',
+          description:
+            'Gửi CV rút gọn (toCompactCv: không có thông tin cá nhân). Trả stream NDJSON, mỗi dòng một SummaryStreamEvent: start → delta… → done, hoặc error (AI_INTERRUPTED) nếu bị gián đoạn giữa chừng; khi đó bỏ phần chữ đã nhận và cho thử lại. Lỗi trước chữ đầu tiên trả JSON lỗi như các endpoint khác. Model main lỗi trước chữ đầu tiên thì tự chuyển sang model fast.',
+          requestParams: { header: userHeader },
+          requestBody: { content: json(SummaryRequestSchema) },
+          responses: {
+            '200': {
+              description: 'Stream NDJSON (application/x-ndjson), mỗi dòng một sự kiện.',
+              headers: aiResponseHeaders,
+              content: { 'application/x-ndjson': { schema: SummaryStreamEventSchema } },
+            },
+            ...aiErrors,
+          },
+        },
+      },
+      '/api/cv-ai/rewrite-bullets': {
+        post: {
+          summary: 'Viết lại mô tả kinh nghiệm / dự án thành gạch đầu dòng',
+          description:
+            'Động từ hành động + việc đã làm + kết quả. Lớp chặn bằng code: con số không có trong input bị thay bằng placeholder [X%] / [X] và hasPlaceholders = true.',
+          requestParams: { header: userHeader },
+          requestBody: { content: json(RewriteBulletsRequestSchema) },
+          responses: {
+            '200': {
+              description: 'Các gạch đầu dòng đề xuất.',
+              headers: aiResponseHeaders,
+              content: json(RewriteBulletsResponseSchema),
             },
             ...aiErrors,
           },

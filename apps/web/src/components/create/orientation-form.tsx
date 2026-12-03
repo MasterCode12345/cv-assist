@@ -1,9 +1,10 @@
 'use client';
 
-import { TEMPLATE_OPTIONS, type Template } from '@cv-assist/cv-schema';
-import { CheckIcon, SparklesIcon } from 'lucide-react';
+import { TEMPLATE_OPTIONS, createEmptyCv, type Template } from '@cv-assist/cv-schema';
+import { CheckIcon, Loader2Icon, SparklesIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { TemplateThumbnail } from '@/components/preview/template-thumbnail';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -15,6 +16,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { INDUSTRIES, YEARS_OPTIONS, type YearsOptionId } from '@/data/orientation';
+import { createDraft } from '@/lib/drafts-client';
 import { cn } from '@/lib/utils';
 
 export function OrientationForm() {
@@ -23,6 +25,7 @@ export function OrientationForm() {
   const [industry, setIndustry] = useState('');
   const [specialization, setSpecialization] = useState('');
   const [yearsId, setYearsId] = useState<YearsOptionId | ''>('');
+  const [creating, setCreating] = useState(false);
 
   const specializations = INDUSTRIES.find((i) => i.name === industry)?.specializations ?? [];
   const canContinue = Boolean(industry && specialization && yearsId);
@@ -32,16 +35,26 @@ export function OrientationForm() {
     setSpecialization('');
   }
 
-  function handleContinue() {
+  /** Tạo bản nháp thật rồi mở trình soạn với bước gợi ý của AI (?goi-y=1). */
+  async function handleContinue() {
     const years = YEARS_OPTIONS.find((o) => o.id === yearsId);
-    if (!canContinue || !years) return;
-    const params = new URLSearchParams({
-      template,
-      industry,
-      specialization,
-      years: String(years.value),
-    });
-    router.push(`/tao-cv/soan/demo?${params.toString()}`);
+    if (!canContinue || !years || creating) return;
+    setCreating(true);
+    try {
+      const draft = await createDraft(
+        createEmptyCv({
+          template,
+          language: 'vi',
+          target: { industry, specialization, yearsOfExperience: years.value },
+        }),
+      );
+      router.push(`/tao-cv/soan/${draft.id}?goi-y=1`);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Không tạo được bản nháp. Vui lòng thử lại.',
+      );
+      setCreating(false);
+    }
   }
 
   return (
@@ -141,8 +154,14 @@ export function OrientationForm() {
             ? 'AI sẽ gợi ý chức danh, mục tiêu nghề nghiệp, kỹ năng và chứng chỉ; bạn chọn cái nào thì mới điền cái đó.'
             : 'Chọn đủ ngành nghề, chuyên môn và năm kinh nghiệm để tiếp tục.'}
         </p>
-        <Button size="lg" onClick={handleContinue} disabled={!canContinue} className="shrink-0">
-          <SparklesIcon /> Tiếp tục với AI
+        <Button
+          size="lg"
+          onClick={() => void handleContinue()}
+          disabled={!canContinue || creating}
+          className="shrink-0"
+        >
+          {creating ? <Loader2Icon className="animate-spin" /> : <SparklesIcon />}
+          {creating ? 'Đang tạo bản nháp…' : 'Tiếp tục với AI'}
         </Button>
       </div>
     </div>

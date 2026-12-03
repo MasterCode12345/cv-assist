@@ -71,7 +71,15 @@ export const SAMPLE_CV_VI: Cv = CvSchema.parse({
     { id: 'sample-vi-skill-6', name: 'Figma', category: 'tools' },
     { id: 'sample-vi-skill-7', name: 'Làm việc nhóm', category: 'soft' },
     { id: 'sample-vi-skill-8', name: 'Giao tiếp', category: 'soft' },
-    { id: 'sample-vi-skill-9', name: 'Tiếng Anh (đọc hiểu tài liệu)', category: 'language' },
+  ],
+  languages: [
+    {
+      id: 'sample-vi-lang-1',
+      language: 'Tiếng Anh',
+      fluency: 'intermediate',
+      certificate: 'TOEIC 750',
+    },
+    { id: 'sample-vi-lang-2', language: 'Tiếng Nhật', fluency: 'basic', certificate: 'JLPT N4' },
   ],
   certificates: [
     {
@@ -166,6 +174,10 @@ export const SAMPLE_CV_EN: Cv = CvSchema.parse({
     { id: 'sample-en-skill-3', name: 'Python (pandas)', category: 'tools' },
     { id: 'sample-en-skill-4', name: 'Power BI', category: 'tools' },
     { id: 'sample-en-skill-5', name: 'Stakeholder communication', category: 'soft' },
+  ],
+  languages: [
+    { id: 'sample-en-lang-1', language: 'Vietnamese', fluency: 'native' },
+    { id: 'sample-en-lang-2', language: 'English', fluency: 'fluent', certificate: 'IELTS 7.0' },
   ],
   certificates: [
     {

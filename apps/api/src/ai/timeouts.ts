@@ -27,6 +27,26 @@ export const TASK_TIMEOUTS = {
   /** /improve-text professional, translate: model main, tự chuyển sang fast nếu cần. */
   'improve-text:professional': MAIN_TASK,
   'improve-text:translate': MAIN_TASK,
+  /** /rewrite-bullets: model main (đầu ra ngắn, như professional). */
+  'rewrite-bullets': MAIN_TASK,
+  /** /draft: model main, đầu ra dài hơn (3 mục tiêu + kỹ năng + chứng chỉ) nên cho thêm 5 giây. */
+  draft: { timeoutMs: 25_000, fallbackTimeoutMs: 20_000 },
 } as const satisfies Record<string, TaskTimeout>;
 
 export type TaskName = keyof typeof TASK_TIMEOUTS;
+
+/** Thời gian chờ cho tác vụ stream (/summary). */
+export interface StreamTaskTimeout {
+  firstChunkTimeoutMs: number;
+  fallbackFirstChunkTimeoutMs?: number;
+  totalTimeoutMs: number;
+}
+
+export const STREAM_TIMEOUTS = {
+  /** /summary: chờ chữ đầu tiên 15 giây (model main), 12 giây (model fast); cả stream tối đa 45 giây. */
+  summary: {
+    firstChunkTimeoutMs: 15_000,
+    fallbackFirstChunkTimeoutMs: 12_000,
+    totalTimeoutMs: 45_000,
+  },
+} as const satisfies Record<string, StreamTaskTimeout>;

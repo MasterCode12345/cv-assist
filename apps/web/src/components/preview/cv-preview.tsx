@@ -1,5 +1,6 @@
 import {
   CV_LABELS,
+  FLUENCY_LABELS,
   GENDER_LABELS,
   SECTION_LABELS,
   SKILL_CATEGORIES,
@@ -39,6 +40,7 @@ const ALL_SECTIONS: readonly SectionKey[] = [
   'projects',
   'education',
   'skills',
+  'languages',
   'certificates',
   'awards',
   'activities',
@@ -49,7 +51,7 @@ export const TEMPLATE_LAYOUTS: Record<Template, TemplateLayout> = {
   modern: {
     header: 'sidebar',
     main: ['summary', 'work', 'projects', 'education', 'awards', 'activities'],
-    sidebar: ['skills', 'certificates', 'interests'],
+    sidebar: ['skills', 'languages', 'certificates', 'interests'],
     showPhoto: true,
     skillChips: true,
     headingClass: 'border-b border-brand/30 pb-1 text-brand-strong',
@@ -57,7 +59,7 @@ export const TEMPLATE_LAYOUTS: Record<Template, TemplateLayout> = {
   creative: {
     header: 'band',
     main: ['summary', 'work', 'projects', 'education', 'activities'],
-    sidebar: ['skills', 'certificates', 'awards', 'interests'],
+    sidebar: ['skills', 'languages', 'certificates', 'awards', 'interests'],
     showPhoto: true,
     skillChips: true,
     headingClass:
@@ -512,6 +514,24 @@ function renderSection(key: SectionKey, ctx: Ctx, compact: boolean): ReactNode {
             </div>
           ))}
         </div>
+      );
+    }
+
+    case 'languages': {
+      const items = cv.languages.filter((l) => hasText(l.language));
+      if (items.length === 0) return null;
+      return (
+        <ul className="space-y-1">
+          {items.map((l) => (
+            <li key={l.id} className="break-inside-avoid">
+              <span className="font-medium">{l.language}</span>
+              {l.fluency && <span> – {FLUENCY_LABELS[language][l.fluency]}</span>}
+              {l.certificate.trim() && (
+                <span className="text-neutral-500"> ({l.certificate.trim()})</span>
+              )}
+            </li>
+          ))}
+        </ul>
       );
     }
 

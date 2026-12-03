@@ -6,7 +6,13 @@ import type { AiRequestStatus } from '../db/schema.js';
  * unit test dùng bản trong bộ nhớ (test/helpers/memory-stores.ts).
  */
 
-export const AI_FEATURES = ['skills', 'improve-text'] as const;
+export const AI_FEATURES = [
+  'skills',
+  'improve-text',
+  'draft',
+  'summary',
+  'rewrite-bullets',
+] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 
 /** Một dòng cv_ai_requests. Chỉ có thông tin meta, không có nội dung CV. */

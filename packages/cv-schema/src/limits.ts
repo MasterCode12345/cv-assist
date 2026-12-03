@@ -18,6 +18,8 @@ export const LIMITS = {
   highlight: 300,
   highlightsPerItem: 15,
   skillName: 80,
+  languageName: 50,
+  languageCertificate: 50,
   keyword: 50,
   keywordsPerItem: 20,
   /** Ảnh đại diện dạng data URL (khoảng 300 KB sau khi mã hóa base64). */
@@ -28,6 +30,7 @@ export const LIMITS = {
     work: 20,
     education: 10,
     skills: 100,
+    languages: 10,
     certificates: 30,
     awards: 30,
     projects: 20,

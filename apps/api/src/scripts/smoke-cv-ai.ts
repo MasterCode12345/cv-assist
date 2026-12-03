@@ -1,16 +1,23 @@
 /**
- * npm run smoke:cv-ai: gọi model THẬT qua đúng các endpoint /api/cv-ai/skills và
- * /api/cv-ai/improve-text (đủ 4 action) với DỮ LIỆU GIẢ, in kết quả để đánh giá chất lượng
- * tiếng Việt. Cần: key trong .env, `npm run db:up`, `npm run db:migrate`.
- * Mỗi lần chạy tốn khoảng 5 lượt gọi model và dùng một x-user-id mới.
+ * npm run smoke:cv-ai [-- --only=skills,fix,professional,shorten,translate,draft,summary,rewrite]
+ *
+ * Gọi model THẬT qua đúng các endpoint /api/cv-ai/* với DỮ LIỆU GIẢ, in kết quả để đánh giá chất
+ * lượng tiếng Việt. Cần: key trong .env, `npm run db:up`, `npm run db:migrate`.
+ * Mỗi bước tốn 1 lượt gọi model (bước "skills" gồm 1 lượt + 1 lần lấy từ cache). Key miễn phí chỉ có
+ * khoảng 20 lượt/ngày cho mỗi model: dùng --only để chạy lại đúng bước cần xem.
  */
 import type { AddressInfo } from 'node:net';
 import {
   IMPROVE_ACTION_LABELS,
+  SummaryStreamEventSchema,
+  toCompactCv,
+  type AiDraftResponse,
   type ErrorResponse,
   type ImproveAction,
+  type RewriteBulletsResponse,
   type SkillsResponse,
 } from '@cv-assist/cv-schema';
+import { SAMPLE_CV_VI } from '@cv-assist/cv-schema/samples';
 import { eq, inArray } from 'drizzle-orm';
 import { createApp } from '../app.js';
 import { createContainer } from '../container.js';
@@ -48,9 +55,47 @@ const IMPROVE_CASES: Array<{ action: ImproveAction; language: 'vi' | 'en'; text:
   {
     action: 'translate',
     language: 'en',
-    text: 'Kế toán tổng hợp với 3 năm kinh nghiệm trong lĩnh vực thương mại. Thành thạo lập báo cáo tài chính, quyết toán thuế và đối chiếu công nợ. Mong muốn phát triển lên vị trí kế toán trưởng trong [số năm] năm tới.',
+    text: 'Kế toán tổng hợp với 3 năm kinh nghiệm trong lĩnh vực thương mại. Thành thạo lập báo cáo tài chính, quyết toán thuế và đối chiếu công nợ. Mong muốn phát triển lên vị trí kế toán trưởng trong [số năm] năm tới, quản lý đội [số người] người.',
   },
 ];
+
+const DRAFT_INPUT = {
+  industry: 'Marketing – Truyền thông',
+  specialization: 'Digital Marketing',
+  yearsOfExperience: 2,
+  template: 'modern' as const,
+  language: 'vi' as const,
+};
+
+const REWRITE_INPUT = {
+  section: 'experience' as const,
+  title: 'Nhân viên Digital Marketing',
+  organization: 'Công ty TNHH Thương mại Mẫu',
+  text: 'Chạy quảng cáo Facebook và Google cho 3 dòng sản phẩm mỹ phẩm, ngân sách khoảng 50 triệu mỗi tháng. Viết nội dung fanpage, phối hợp với team thiết kế làm banner. Theo dõi số liệu hằng tuần và báo cáo cho trưởng phòng. Chiến dịch Tết vừa rồi doanh số tăng khá nhiều.',
+  language: 'vi' as const,
+};
+
+const ALL_STEPS = [
+  'skills',
+  'fix',
+  'professional',
+  'shorten',
+  'translate',
+  'draft',
+  'summary',
+  'rewrite',
+] as const;
+type Step = (typeof ALL_STEPS)[number];
+
+const onlyArg = process.argv.find((a) => a.startsWith('--only='))?.slice('--only='.length);
+const steps = new Set<Step>(
+  onlyArg ? (onlyArg.split(',').map((s) => s.trim()) as Step[]) : [...ALL_STEPS],
+);
+const unknown = [...steps].filter((s) => !ALL_STEPS.includes(s));
+if (unknown.length) {
+  console.error(`Bước không tồn tại: ${unknown.join(', ')}. Có: ${ALL_STEPS.join(', ')}`);
+  process.exit(1);
+}
 
 // ---- Chạy -------------------------------------------------------------------------------
 const env = loadScriptEnv('smoke:cv-ai');
@@ -70,19 +115,21 @@ const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 const userId = `smoke-${Date.now()}`;
 const requestIds: string[] = [];
 let failures = 0;
+let stepNo = 0;
 
 const line = (text = '') => console.log(text);
-const indent = (text: string, prefix = '    ') =>
+const indent = (text: string, prefix = '      ') =>
   text
     .split('\n')
     .map((l) => prefix + l)
     .join('\n');
+const header = (title: string) => {
+  line();
+  line(`[${++stepNo}] ${title}`);
+};
 
-async function call<T>(
-  path: string,
-  body: unknown,
-): Promise<{ ok: true; data: T } | { ok: false; error: ErrorResponse['error']; status: number }> {
-  const res = await fetch(`${baseUrl}${path}`, {
+function post(path: string, body: unknown): Promise<Response> {
+  return fetch(`${baseUrl}${path}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -91,6 +138,13 @@ async function call<T>(
     },
     body: JSON.stringify(body),
   });
+}
+
+async function call<T>(
+  path: string,
+  body: unknown,
+): Promise<{ ok: true; data: T } | { ok: false; error: ErrorResponse['error']; status: number }> {
+  const res = await post(path, body);
   const requestId = res.headers.get('x-cv-ai-request-id');
   if (requestId) requestIds.push(requestId);
   const json = (await res.json()) as T | ErrorResponse;
@@ -110,70 +164,157 @@ async function stats(requestId: string): Promise<string> {
   return `${model} · ${row.latencyMs} ms · token vào ${row.inputTokens ?? '-'} / ra ${row.outputTokens ?? '-'} · ${row.status}`;
 }
 
+const failLine = (status: number, error: ErrorResponse['error']) =>
+  line(`    ✘ HTTP ${status} ${error.code}: ${error.message}`);
+
 try {
   line('════════ Smoke test cv-assist: gọi model THẬT với dữ liệu GIẢ ════════');
   line(
     `Provider: ${env.CV_AI_PROVIDER} · main: ${env.CV_AI_MODEL} · fast: ${env.CV_AI_MODEL_FAST} · prompt ${PROMPT_VERSION}`,
   );
-  line(`x-user-id: ${userId}`);
+  line(`Các bước: ${[...steps].join(', ')} · x-user-id: ${userId}`);
 
-  // Xóa cache của bộ tham số smoke để lần gọi đầu luôn đi tới model
-  const { provider, modelId } = ai.describe(skillsPrompt.tier);
-  const { key } = skillsCacheKey(SKILLS_INPUT, {
-    promptVersion: PROMPT_VERSION,
-    provider,
-    model: modelId,
-  });
-  await database.db.delete(cvAiCache).where(eq(cvAiCache.key, key));
+  if (steps.has('skills')) {
+    // Xóa cache của bộ tham số smoke để lần gọi đầu luôn đi tới model
+    const { provider, modelId } = ai.describe(skillsPrompt.tier);
+    const { key } = skillsCacheKey(SKILLS_INPUT, {
+      promptVersion: PROMPT_VERSION,
+      provider,
+      model: modelId,
+    });
+    await database.db.delete(cvAiCache).where(eq(cvAiCache.key, key));
 
-  line();
-  line(
-    `[1] /skills · ${SKILLS_INPUT.industry} / ${SKILLS_INPUT.specialization} · ${SKILLS_INPUT.yearsOfExperience} năm · tiếng Việt · đã có: ${SKILLS_INPUT.existingSkills.join(', ')}`,
-  );
-  const first = await call<SkillsResponse>('/api/cv-ai/skills', SKILLS_INPUT);
-  if (first.ok) {
-    line(`    Chuyên môn : ${first.data.professional.join(' · ')}`);
-    line(`    Công cụ    : ${first.data.tools.join(' · ')}`);
-    line(`    Kỹ năng mềm: ${first.data.soft.join(' · ')}`);
-    line(`    → ${await stats(first.data.requestId)} · cached=${first.data.cached}`);
-  } else {
-    line(`    ✘ HTTP ${first.status} ${first.error.code}: ${first.error.message}`);
-  }
-
-  line();
-  line('[2] /skills lần 2, cùng tham số → phải lấy từ cache');
-  const second = await call<SkillsResponse>('/api/cv-ai/skills', SKILLS_INPUT);
-  if (second.ok) {
-    const [entry] = await database.db.select().from(cvAiCache).where(eq(cvAiCache.key, key));
-    line(
-      `    cached=${second.data.cached} · hit_count=${entry?.hitCount ?? '-'} · ${await stats(second.data.requestId)}`,
+    header(
+      `/skills · ${SKILLS_INPUT.industry} / ${SKILLS_INPUT.specialization} · ${SKILLS_INPUT.yearsOfExperience} năm · đã có: ${SKILLS_INPUT.existingSkills.join(', ')}`,
     );
-  } else {
-    line(`    ✘ HTTP ${second.status} ${second.error.code}: ${second.error.message}`);
+    const first = await call<SkillsResponse>('/api/cv-ai/skills', SKILLS_INPUT);
+    if (first.ok) {
+      line(`    Chuyên môn : ${first.data.professional.join(' · ')}`);
+      line(`    Công cụ    : ${first.data.tools.join(' · ')}`);
+      line(`    Kỹ năng mềm: ${first.data.soft.join(' · ')}`);
+      line(`    → ${await stats(first.data.requestId)} · cached=${first.data.cached}`);
+    } else failLine(first.status, first.error);
+
+    header('/skills lần 2, cùng tham số → phải lấy từ cache');
+    const second = await call<SkillsResponse>('/api/cv-ai/skills', SKILLS_INPUT);
+    if (second.ok) {
+      const [entry] = await database.db.select().from(cvAiCache).where(eq(cvAiCache.key, key));
+      line(
+        `    cached=${second.data.cached} · hit_count=${entry?.hitCount ?? '-'} · ${await stats(second.data.requestId)}`,
+      );
+    } else failLine(second.status, second.error);
   }
 
-  for (const [index, testCase] of IMPROVE_CASES.entries()) {
-    line();
+  for (const testCase of IMPROVE_CASES.filter((c) => steps.has(c.action))) {
     const target =
       testCase.action === 'translate'
         ? ` → ${testCase.language === 'en' ? 'tiếng Anh' : 'tiếng Việt'}`
         : '';
-    line(
-      `[${index + 3}] /improve-text · ${testCase.action} (${IMPROVE_ACTION_LABELS[testCase.action]}${target})`,
+    header(
+      `/improve-text · ${testCase.action} (${IMPROVE_ACTION_LABELS[testCase.action]}${target})`,
     );
     line('    Trước:');
-    line(indent(testCase.text, '      '));
+    line(indent(testCase.text));
     const result = await call<{ requestId: string; text: string }>(
       '/api/cv-ai/improve-text',
       testCase,
     );
     if (result.ok) {
       line('    Sau:');
-      line(indent(result.data.text, '      '));
+      line(indent(result.data.text));
       line(`    → ${await stats(result.data.requestId)}`);
+    } else failLine(result.status, result.error);
+  }
+
+  if (steps.has('draft')) {
+    header(
+      `/draft · ${DRAFT_INPUT.industry} / ${DRAFT_INPUT.specialization} · ${DRAFT_INPUT.yearsOfExperience} năm · mẫu ${DRAFT_INPUT.template}`,
+    );
+    const result = await call<AiDraftResponse>('/api/cv-ai/draft', DRAFT_INPUT);
+    if (result.ok) {
+      const d = result.data;
+      line(`    Chức danh: ${d.titles.join(' · ')}`);
+      d.summaries.forEach((s, i) => {
+        line(`    Mục tiêu ${i + 1}:`);
+        line(indent(s));
+      });
+      line(`    Kỹ năng chuyên môn: ${d.skills.professional.join(' · ')}`);
+      line(`    Công cụ           : ${d.skills.tools.join(' · ')}`);
+      line(`    Kỹ năng mềm       : ${d.skills.soft.join(' · ')}`);
+      line(
+        `    Chứng chỉ: ${d.certifications.map((c) => (c.issuer ? `${c.name} (${c.issuer})` : c.name)).join(' · ')}`,
+      );
+      line(`    → ${await stats(d.requestId)}`);
+    } else failLine(result.status, result.error);
+  }
+
+  if (steps.has('summary')) {
+    header('/summary (stream) · CV mẫu tiếng Việt (giả) · giọng Chuyên nghiệp');
+    const res = await post('/api/cv-ai/summary', {
+      cv: toCompactCv(SAMPLE_CV_VI),
+      targetTitle: SAMPLE_CV_VI.basics.label,
+      tone: 'professional',
+      language: 'vi',
+    });
+    const requestId = res.headers.get('x-cv-ai-request-id');
+    if (requestId) requestIds.push(requestId);
+    if (!res.ok || !res.body) {
+      failures++;
+      failLine(res.status, ((await res.json()) as ErrorResponse).error);
     } else {
-      line(`    ✘ HTTP ${result.status} ${result.error.code}: ${result.error.message}`);
+      let deltas = 0;
+      let buffer = '';
+      let ended = 'không thấy sự kiện kết thúc';
+      process.stdout.write('    ');
+      const decoder = new TextDecoder();
+      for await (const chunk of res.body) {
+        buffer += decoder.decode(chunk, { stream: true });
+        let newline: number;
+        while ((newline = buffer.indexOf('\n')) >= 0) {
+          const event = SummaryStreamEventSchema.parse(JSON.parse(buffer.slice(0, newline)));
+          buffer = buffer.slice(newline + 1);
+          if (event.type === 'delta') {
+            deltas++;
+            process.stdout.write(event.text);
+          } else if (event.type === 'done') ended = 'done';
+          else if (event.type === 'error') {
+            failures++;
+            ended = `error ${event.code}: ${event.message}`;
+          }
+        }
+      }
+      line();
+      line(
+        `    → ${deltas} đoạn chữ, kết thúc: ${ended} · ${requestId ? await stats(requestId) : ''}`,
+      );
     }
+  }
+
+  if (steps.has('rewrite')) {
+    header('/rewrite-bullets · kinh nghiệm Digital Marketing (input có số: 3, 50)');
+    line('    Mô tả gốc:');
+    line(indent(REWRITE_INPUT.text));
+    const result = await call<RewriteBulletsResponse>('/api/cv-ai/rewrite-bullets', REWRITE_INPUT);
+    if (result.ok) {
+      line('    Gạch đầu dòng:');
+      for (const bullet of result.data.bullets) line(`      • ${bullet}`);
+      const inputNumbers = new Set(
+        `${REWRITE_INPUT.text} ${REWRITE_INPUT.title} ${REWRITE_INPUT.organization}`.match(
+          /\d+/g,
+        ) ?? [],
+      );
+      const outputNumbers =
+        result.data.bullets
+          .join(' ')
+          .replace(/\[[^\]]*\]/g, '')
+          .match(/\d+/g) ?? [];
+      const invented = outputNumbers.filter((n) => !inputNumbers.has(n));
+      if (invented.length) failures++;
+      line(
+        `    Kiểm tra số liệu: ${invented.length ? `✘ có số mới ${invented.join(', ')}` : '✔ không có con số nào ngoài input'} · hasPlaceholders=${result.data.hasPlaceholders}`,
+      );
+      line(`    → ${await stats(result.data.requestId)}`);
+    } else failLine(result.status, result.error);
   }
 
   const rows = requestIds.length

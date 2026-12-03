@@ -20,8 +20,8 @@
 ## Tiến độ
 
 - [x] Phase 0: khung monorepo, docker compose, UI tĩnh (xong 2026-11-29)
-- [x] Phase 1: nền tảng backend (provider, schema, prompts, bảng, rate limit, /skills, /improve-text) (xong 2026-12-03, chờ commit)
-- [ ] Phase 2: AI hỗ trợ tạo CV (/draft, /summary, /rewrite-bullets và UI gợi ý)
+- [x] Phase 1: nền tảng backend (provider, schema, prompts, bảng, rate limit, /skills, /improve-text) (xong 2026-12-03, commit `47d21e0`)
+- [x] Phase 2: AI hỗ trợ tạo CV (/draft, /summary, /rewrite-bullets và UI gợi ý) (xong 2026-12-03, chờ commit)
 - [ ] Phase 3: Up CV có sẵn bằng LLM (/parse, fixtures, màn xem lại; lỗi a, b, c)
 - [ ] Phase 4: Kiểm tra CV và ngôn ngữ CV (/review, vi/en; lỗi d, e)
 - [ ] Phase 5: đo lường, eval, tài liệu bàn giao
@@ -33,22 +33,22 @@
 |---|---|---|
 | Nền cột phụ ở hai mẫu 2 cột (Hiện đại, Sáng tạo) không kéo hết trang 2 khi CV dài hơn 1 trang | Phase 4 | Làm cùng phần kiểm tra bản in PDF. |
 | Nâng lên ESLint 10 | Khi `eslint-config-next` hỗ trợ | Hiện bị chặn vì `eslint-plugin-react`, `eslint-plugin-import`, `eslint-plugin-jsx-a11y` còn khai báo peer ESLint ≤ 9. Kiểm tra lại đầu mỗi phase. |
-| Thanh công cụ trình soạn bị tràn ở màn rộng khoảng 1000px (nút "Xuất PDF" rớt xuống dòng riêng) | Phase 2 | Gom các nút phụ vào menu hoặc rút gọn nhãn ở khoảng rộng trung bình. |
-| Dãy tab xuống 2–3 dòng | Phase 2 | Đổi thành một hàng cuộn ngang, tab đang chọn luôn nằm trong tầm nhìn. |
-| Nút "Lưu bản nháp" đang tắt | Phase 2 | Backend (`/api/cv-drafts`) đã xong ở Phase 1. Phase 2 làm BFF của Next.js, cookie người dùng demo, rồi bật nút và mở lại bản nháp theo `/tao-cv/soan/[draftId]`. |
-| Mục Ngoại ngữ (IELTS, TOEIC…) | Chờ anh/chị duyệt | Đề xuất ở dưới; chưa làm. |
+| ~~Thanh công cụ trình soạn bị tràn ở màn rộng khoảng 1000px~~ | **Xong ở Phase 2** | Mẫu CV và ngôn ngữ thu gọn; CV mẫu và "Up CV có sẵn" vào menu "⋯". Ở 1000px "Lưu bản nháp" và "Xuất PDF" cùng một hàng (kiểm bằng trình duyệt). |
+| ~~Dãy tab xuống 2–3 dòng~~ | **Xong ở Phase 2** | Một hàng cuộn ngang; tab vừa chọn tự cuộn vào tầm nhìn. Kiểm ở 1280px, 1000px và 390px. |
+| ~~Nút "Lưu bản nháp" đang tắt~~ | **Xong ở Phase 2** | Xem ghi chú Phase 2. |
+| ~~Mục Ngoại ngữ (IELTS, TOEIC…)~~ | **Xong ở Phase 2** | Làm theo đề xuất dưới đây (đã duyệt), mức trình độ đổi theo yêu cầu khi duyệt. |
+| Kịch bản E2E trình duyệt chạy lại được | Phase 5 | Phase 2 đã đi trọn luồng bằng một script CDP tạm (không thêm thư viện). Nếu cần chạy trong CI thì xin duyệt Playwright. |
 
-**Đề xuất cho mục Ngoại ngữ** (chưa làm, chờ anh/chị duyệt):
+**Mục Ngoại ngữ** (đã duyệt và làm ở Phase 2):
 
 - **Schema:** thêm trường `languages[]` vào `CvSchema` theo đúng JSON Resume, mỗi phần tử gồm:
   - `language`: tên ngoại ngữ, ví dụ "Tiếng Anh";
-  - `fluency`: trình độ, dạng enum `basic | intermediate | advanced | fluent | native`;
+  - `fluency`: trình độ, dạng enum `basic | conversational | intermediate | fluent | native` (Cơ bản, Giao tiếp, Khá, Thành thạo, Bản ngữ / Basic, Conversational, Intermediate, Fluent, Native), có thể để trống;
   - `certificate`: chứng chỉ kèm điểm, dạng chữ tự do, ví dụ "IELTS 7.0" hoặc "TOEIC 850" (đây là trường mở rộng, không có trong JSON Resume).
-- **Bỏ nhóm kỹ năng `language`:** dữ liệu cũ thuộc nhóm này tự chuyển sang `languages[]` khi đọc bản nháp.
+- **Bỏ nhóm kỹ năng `language`:** dữ liệu cũ thuộc nhóm này tự chuyển sang `languages[]` khi đọc bản nháp (`upgradeLegacyCv` trong package).
 - **Vị trí trên giao diện:** một khối "Ngoại ngữ" trong **tab Kỹ năng**, không thêm tab mới. Danh sách tab của vnejob vẫn giữ nguyên, và trên CV, ngoại ngữ thường được xem như một loại kỹ năng.
 - **Bản xem trước / PDF:** một mục riêng "NGOẠI NGỮ / LANGUAGES".
 - **Tránh nhập trùng:** IELTS/TOEIC ghi ở `certificate` của ngoại ngữ, không nhập lại ở tab Chứng chỉ (giao diện có gợi ý điều này).
-- **Thời điểm làm:** đầu Phase 2, trước phần chip gợi ý kỹ năng, vì đổi schema thì nên đổi một lần.
 
 ---
 
@@ -716,25 +716,44 @@ Cổng kiểm tra cuối mỗi phase: `npm run db:up && npm run check` phải qu
   - `professional` và `translate` tự chuyển sang gemini-3.5-flash-lite, mỗi bước khoảng 21 giây (20 giây chờ model main rồi chuyển);
   - các bước khác dưới 1,4 giây;
   - 6 request ghi đúng 6 dòng log.
-- **Còn mở (chờ anh/chị quyết):**
-  - khi dịch, placeholder vẫn để nguyên tiếng Việt, ví dụ `[số năm]` trong câu tiếng Anh;
-  - `/skills` có thể gợi ý lại chính tên chuyên môn, ví dụ "Kế toán tổng hợp".
+- **Hai điểm còn mở ở đây đã xử lý ở Phase 2 (mục A):**
+  - khi dịch, placeholder được dịch theo, ví dụ `[số năm]` → `[number of years]`;
+  - `/skills` không gợi ý lại tên ngành hay chuyên môn (code lọc, không phân biệt hoa thường và dấu).
 
 ### Phase 2: AI hỗ trợ tạo CV
 
-- [ ] (Nếu được duyệt) Trường `languages[]` cho mục Ngoại ngữ, theo đề xuất ở "Việc tồn đọng".
-- [ ] Phần chuyển từ Phase 1: BFF `app/api/[...path]` (gắn `x-api-key` và `x-user-id`, chuyển tiếp stream và multipart), cookie người dùng demo, bật "Lưu bản nháp" và mở lại bản nháp qua `/tao-cv/soan/[draftId]`.
-- [ ] UI menu "Cải thiện" (sửa lỗi, chuyên nghiệp hơn, ngắn gọn hơn, dịch) gọi `/improve-text` cho mọi ô văn bản dài.
-- [ ] Sửa thanh công cụ bị tràn ở khoảng 1000px; đổi dãy tab thành một hàng cuộn ngang.
-- [ ] Prompt và endpoint `/draft`, `/summary` (stream), `/rewrite-bullets` (không bịa số, dùng placeholder `[X%]`, `[số khách hàng]`).
-- [ ] Toàn bộ component ở §5.3 trừ phần parse và review. Gắn `AiSuggestButton` vào mục tiêu nghề nghiệp, mô tả kinh nghiệm và mô tả dự án. Gắn `ImproveMenu` vào mọi ô văn bản dài. Gắn chip kỹ năng vào tab Kỹ năng.
-- [ ] Luồng "Tiếp tục với AI": tạo bản nháp, mở trình soạn, hiện `DraftSuggestionsStep`.
-- [ ] Dùng / Bỏ / Hoàn tác và gửi feedback; thông báo tiếng Việt cho mọi trạng thái.
+- [x] Trường `languages[]` cho mục Ngoại ngữ (đã duyệt), khối "Ngoại ngữ" trong tab Kỹ năng, mục "NGOẠI NGỮ / LANGUAGES" trong bản xem trước và PDF.
+- [x] Phần chuyển từ Phase 1: BFF `app/api/[...path]` (gắn `x-api-key` và `x-user-id`, chuyển tiếp stream), cookie người dùng demo, bật "Lưu bản nháp" và mở lại bản nháp qua `/tao-cv/soan/[draftId]`, cảnh báo khi rời trang mà còn thay đổi chưa lưu.
+- [x] UI menu "Cải thiện" (sửa lỗi, chuyên nghiệp hơn, ngắn gọn hơn, dịch) gọi `/improve-text` cho mục tiêu nghề nghiệp, mô tả kinh nghiệm, mô tả dự án và mô tả hoạt động.
+- [x] Sửa thanh công cụ bị tràn ở khoảng 1000px; đổi dãy tab thành một hàng cuộn ngang.
+- [x] Prompt và endpoint `/draft`, `/summary` (stream), `/rewrite-bullets` (không bịa số; code thay số mới bằng `[X%]` / `[X]`).
+- [x] Component AI: gợi ý mục tiêu nghề nghiệp (stream), gạch đầu dòng cho kinh nghiệm và dự án, menu Cải thiện, chip kỹ năng.
+- [x] Luồng "Tiếp tục với AI": tạo bản nháp, mở trình soạn, hiện bước gợi ý của `/draft`.
+- [x] Dùng / Bỏ / Hoàn tác và gửi feedback; thông báo tiếng Việt cho mọi trạng thái.
+- [x] Phần A từ smoke Phase 1: dịch cả placeholder; `/skills` lọc tên ngành và chuyên môn bằng code. `PROMPT_VERSION` 2026-12-03.2.
 - **Test:**
-  - các endpoint với mock model, riêng `/summary` mock stream nhiều đoạn chữ;
+  - các endpoint với mock model; riêng `/summary` mock stream nhiều đoạn chữ, gồm các ca chuyển model trước chunk đầu, lỗi giữa chừng, người dùng hủy;
+  - `/rewrite-bullets`: model giả cố tình bịa "30%" thì kết quả có `[X%]`, `hasPlaceholders = true`; số có trong input được giữ;
   - `hasPlaceholders` được tính bằng code (regex), không tin vào giá trị model tự báo;
-  - prompt của `/summary` không chứa họ tên, email hay SĐT (kiểm tra `toCompactCv`).
-- **Tự kiểm tra:** đi trọn luồng "AI hỗ trợ tạo CV" với key thật. Bấm Dùng rồi Hoàn tác ở từng loại gợi ý. Thử hết lượt và thử tắt `CV_AI_ENABLED`.
+  - prompt của `/summary` không chứa họ tên, email hay SĐT (kiểm tra `toCompactCv`);
+  - schema: `languages[]`, nâng cấp dữ liệu cũ (`upgradeLegacyCv`), nhãn trình độ vi/en.
+- **Tự kiểm tra:** xem phần "Cách tự kiểm tra trên trình duyệt" trong báo cáo Phase 2 và `README.md` (chạy với `CV_AI_PROVIDER=mock` để không tốn lượt của key miễn phí).
+- **Những điểm thực tế khác so với kế hoạch:**
+  - **`/summary` trả NDJSON, không phải text thuần** (lệch so với SPEC "ra: text"). Mỗi dòng là một sự kiện `start` / `delta` / `done` / `error`. Lý do: text thuần không báo được lỗi giữa chừng, nên giao diện không phân biệt được "AI viết xong" với "AI bị cắt". Nếu lỗi giữa chừng, client nhận `error` với mã `AI_INTERRUPTED` (câu tiếng Việt kèm nút Thử lại) và bỏ phần chữ đã nhận, không ghép nửa cũ với nửa mới.
+  - **Chuyển model với stream** chỉ xảy ra trước chunk đầu tiên (thời gian chờ chunk đầu: 15 giây với model main, 12 giây với model fast; tổng tối đa 45 giây). Khi người dùng bấm Dừng thì không chuyển model. Lượt: lỗi giữa chừng do provider thì hoàn lượt; người dùng tự bấm Dừng sau khi chữ đã hiện thì vẫn tính (model đã chạy), dòng log ghi `CANCELLED`.
+  - **Chặn số bịa bằng code** (`services/number-guard.ts`) cho cả `/rewrite-bullets` và `/draft`: số nào không có trong input (kể cả "%") bị thay bằng `[X%]` hoặc `[X]`; số ở dạng `[…]` thì bỏ qua. Log ghi số lần thay (`replacedNumbers`), không ghi nội dung.
+  - **Provider giả `CV_AI_PROVIDER=mock`** cho phát triển giao diện và E2E mà không tốn lượt (server từ chối chạy với `NODE_ENV=production`). Model giả cố tình bịa "30%" ở bước gạch đầu dòng để thấy lớp chặn số hoạt động.
+  - **Tên component thực tế:** `useProposal` (thay `useSuggestion` + `useUndoableField`), `SuggestionPanel` (thay `SuggestionCard`), `AiTextareaField` (gồm `ImproveMenu`, nút "Gợi ý bằng AI" và stream mục tiêu nghề nghiệp), `AiBulletsAssist`, `SkillSuggestions`, `DraftSuggestions`. Chưa làm README riêng cho thư mục `cv-ai/`; để Phase 5 cùng phần hướng dẫn chép component.
+  - **Hoàn tác:** toast "Đã dùng gợi ý của AI · Hoàn tác" và thanh Hoàn tác cạnh ô. Nếu người dùng đã sửa ô sau khi bấm Dùng thì không hoàn tác (để không xóa phần tự sửa), có thông báo giải thích.
+  - **BFF:** chỉ cho qua `cv-ai/*` và `cv-drafts/*`; giới hạn body 6 MB theo `Content-Length` (đủ cho file 5 MB của Phase 3; api còn giới hạn riêng từng endpoint); stream NDJSON có `no-transform` và `X-Accel-Buffering: no`. Cookie `cv_demo_uid` là httpOnly, `SameSite=Lax`.
+  - **"Tiếp tục với AI"** tạo bản nháp thật trước (có ngành, chuyên môn, số năm) rồi mở `/tao-cv/soan/[id]?goi-y=1`. Áp dụng hoặc bỏ qua xong thì bỏ `?goi-y=1` khỏi URL, nên tải lại trang không gọi `/draft` lần nữa.
+  - **Kiểm tra trình duyệt (2026-12-03, provider giả):** đi trọn luồng ở 1280px, 1000px và 390px, 0 lỗi console. Sửa thêm: ở 390px nhãn ô dài bị ép xuống nhiều dòng vì nút AI; nay nút AI và bộ đếm xuống dòng dưới nhãn.
+- **Smoke thật cuối phase (2026-12-03, gemini-3.5-flash-lite cho cả main và fast, dữ liệu giả):** `--only=translate,skills,draft,summary,rewrite`, 5 lượt gọi model + 1 lần trúng cache.
+  - 6/6 request thành công, không request nào phải chuyển model; 0,6–3,1 giây mỗi request (summary stream 0,7 giây, 5 đoạn chữ).
+  - `translate` dịch cả placeholder: `[số năm]` → `[number of years]`, `[số người]` → `[number of people]`.
+  - `skills` không còn gợi ý lại "Kế toán tổng hợp"; tên công cụ đúng kiểu tin tuyển dụng Việt Nam (MISA, HTKK, eTax).
+  - `rewrite` (input có số 3 và 50): 4 gạch đầu dòng, không có con số nào ngoài input; câu "doanh số tăng khá nhiều" được giữ ý mà không bịa phần trăm.
+  - **Phát hiện ở `draft`:** model viết "[2] năm kinh nghiệm" (đóng ngoặc chính số năm người dùng đã cho), giao diện sẽ tô vàng như chỗ cần tự điền. Sửa bằng code trong lớp chặn số: ngoặc chỉ chứa một con số có trong input thì bỏ ngoặc; số mới trong ngoặc thì thành `[X]` / `[X%]`. Prompt không đổi (không tăng `PROMPT_VERSION`, không tốn thêm lượt gọi); có test lặp lại đúng kết quả này.
 
 ### Phase 3: Up CV có sẵn bằng LLM (lỗi a, b, c)
 

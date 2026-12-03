@@ -3,6 +3,7 @@ import { SAMPLE_CV_EN, SAMPLE_CV_VI } from '@cv-assist/cv-schema/samples';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CvEditor } from '@/components/editor/cv-editor';
+import { loadDraft } from '@/lib/server/drafts';
 
 export const metadata: Metadata = { title: 'Trình soạn CV · cv-assist (bản demo)' };
 
@@ -38,7 +39,20 @@ export default async function EditorPage({
   searchParams,
 }: PageProps<'/tao-cv/soan/[draftId]'>) {
   const { draftId } = await params;
-  // Phase 0 chỉ có bản nháp tạm "demo" (dữ liệu nằm trong trình duyệt); Phase 1 lưu vào database
-  if (draftId !== 'demo') notFound();
-  return <CvEditor initialCv={initialCvFrom(await searchParams)} />;
+  const query = await searchParams;
+  // "demo": bản nháp tạm trong trình duyệt (CV mẫu, ?mau=vi|en); bấm "Lưu bản nháp" sẽ tạo bản nháp thật
+  if (draftId === 'demo') return <CvEditor initialCv={initialCvFrom(query)} draftId={null} />;
+
+  const draft = await loadDraft(draftId);
+  if (!draft) notFound();
+  return (
+    <CvEditor
+      key={draft.id}
+      initialCv={draft.cv}
+      draftId={draft.id}
+      savedAt={draft.updatedAt}
+      // ?goi-y=1: vừa tạo từ "Tiếp tục với AI" → hiện bước gợi ý của AI
+      suggest={first(query['goi-y']) === '1'}
+    />
+  );
 }

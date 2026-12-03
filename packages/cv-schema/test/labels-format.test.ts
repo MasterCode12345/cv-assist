@@ -3,6 +3,8 @@ import {
   CV_LABELS,
   EDITOR_TABS,
   EDITOR_TAB_IDS,
+  FLUENCY_LABELS,
+  FLUENCY_LEVELS,
   GENDER_LABELS,
   GENDERS,
   LANGUAGES,
@@ -35,6 +37,7 @@ describe('nhãn', () => {
     for (const language of LANGUAGES) {
       for (const c of SKILL_CATEGORIES) expect(SKILL_CATEGORY_LABELS[language][c]).toBeTruthy();
       for (const g of GENDERS) expect(GENDER_LABELS[language][g]).toBeTruthy();
+      for (const f of FLUENCY_LEVELS) expect(FLUENCY_LABELS[language][f]).toBeTruthy();
       for (const value of Object.values(CV_LABELS[language])) expect(value).toBeTruthy();
     }
   });
@@ -48,6 +51,25 @@ describe('nhãn', () => {
       for (const word of rest) expect(word, label).toBe(word.toLocaleLowerCase('vi'));
     }
     expect(EDITOR_TABS.find((t) => t.id === 'certificates')?.label).toBe('Chứng chỉ');
+  });
+
+  it('trình độ ngoại ngữ đúng nhãn vi/en đã duyệt', () => {
+    expect(FLUENCY_LEVELS.map((f) => FLUENCY_LABELS.vi[f])).toEqual([
+      'Cơ bản',
+      'Giao tiếp',
+      'Khá',
+      'Thành thạo',
+      'Bản ngữ',
+    ]);
+    expect(FLUENCY_LEVELS.map((f) => FLUENCY_LABELS.en[f])).toEqual([
+      'Basic',
+      'Conversational',
+      'Intermediate',
+      'Fluent',
+      'Native',
+    ]);
+    expect(SECTION_LABELS.vi.languages).toBe('NGOẠI NGỮ');
+    expect(SECTION_LABELS.en.languages).toBe('LANGUAGES');
   });
 
   it('có đủ 4 mẫu CV', () => {

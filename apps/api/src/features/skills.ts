@@ -9,6 +9,7 @@ import {
 } from '@cv-assist/cv-schema';
 import type { RequestHandler } from 'express';
 import { TASK_TIMEOUTS } from '../ai/timeouts.js';
+import { foldDiacritics } from '../lib/text.js';
 import { PROMPT_VERSION, skillsPrompt } from '../prompts/index.js';
 import type { SkillsLlmOutput } from '../prompts/skills.prompt.js';
 import { normalizeKeyText, skillsCacheKey } from '../services/cache-key.js';
@@ -72,6 +73,35 @@ export function skillCore(name: string): string {
   return result || normalizeKeyText(name);
 }
 
+/**
+ * Bỏ các gợi ý trùng với ngành nghề hoặc chuyên môn người dùng đã chọn ("Kế toán tổng hợp" khi
+ * chuyên môn là "Kế toán tổng hợp"): so phần lõi của tên, không phân biệt hoa thường và dấu.
+ */
+export function excludeTargets(
+  suggestions: SkillSuggestions,
+  targets: readonly string[],
+): SkillSuggestions {
+  const blocked = new Set(targets.map((t) => foldDiacritics(skillCore(t))).filter(Boolean));
+  const keep = (names: string[]) =>
+    names.filter((name) => !blocked.has(foldDiacritics(skillCore(name))));
+  return {
+    professional: keep(suggestions.professional),
+    tools: keep(suggestions.tools),
+    soft: keep(suggestions.soft),
+  };
+}
+
+/** Lọc cuối cùng trước khi trả về: bỏ kỹ năng đã có và gợi ý trùng ngành/chuyên môn. */
+export function filterForUser(
+  suggestions: SkillSuggestions,
+  input: { existingSkills: readonly string[]; industry: string; specialization: string },
+): SkillSuggestions {
+  return excludeTargets(excludeExisting(suggestions, input.existingSkills), [
+    input.industry,
+    input.specialization,
+  ]);
+}
+
 /** Làm sạch, bỏ trùng và gần trùng (kể cả giữa các nhóm), giới hạn số lượng mỗi nhóm. */
 export function cleanSuggestions(output: SkillsLlmOutput): SkillSuggestions {
   const seen = new Set<string>();
@@ -131,7 +161,7 @@ export function skillsHandler(deps: FeatureDeps): RequestHandler {
       res.json(
         SkillsResponseSchema.parse({
           requestId,
-          ...excludeExisting(cached.data, input.existingSkills),
+          ...filterForUser(cached.data, input),
           cached: true,
           model: modelId,
           fallbackFrom: null,
@@ -181,7 +211,7 @@ export function skillsHandler(deps: FeatureDeps): RequestHandler {
     res.json(
       SkillsResponseSchema.parse({
         requestId,
-        ...excludeExisting(suggestions, input.existingSkills),
+        ...filterForUser(suggestions, input),
         cached: false,
         model: result.modelId,
         fallbackFrom: result.fallbackFrom,

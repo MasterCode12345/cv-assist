@@ -1,5 +1,10 @@
-import type { LanguageModelV4CallOptions, LanguageModelV4GenerateResult } from '@ai-sdk/provider';
-import { APICallError } from 'ai';
+import type {
+  LanguageModelV4CallOptions,
+  LanguageModelV4GenerateResult,
+  LanguageModelV4StreamPart,
+  LanguageModelV4StreamResult,
+} from '@ai-sdk/provider';
+import { APICallError, simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { createAiGateway, type AiGateway } from '../../src/ai/gateway.js';
 import type { ModelRegistry, ModelTier } from '../../src/ai/providers.js';
@@ -13,6 +18,58 @@ export const MODEL_IDS: Record<ModelTier, string> = {
 
 /** Retry nhanh cho test: vẫn tối đa 2 lần thử lại nhưng không chờ thật. */
 export const TEST_RETRY_POLICY: RetryPolicy = { maxRetries: 2, baseDelayMs: 1, maxDelayMs: 8000 };
+
+export type DoStream = (
+  options: LanguageModelV4CallOptions,
+) => Promise<LanguageModelV4StreamResult>;
+
+/**
+ * Stream giả: các đoạn chữ `chunks`; nếu có `errorAfter` thì phát lỗi sau đúng số đoạn đó
+ * (errorAfter = 0: lỗi trước chữ đầu tiên).
+ */
+export function textStream(
+  chunks: string[],
+  options: { errorAfter?: number; error?: unknown; usage?: { input: number; output: number } } = {},
+): LanguageModelV4StreamResult {
+  const parts: LanguageModelV4StreamPart[] = [
+    { type: 'stream-start', warnings: [] },
+    { type: 'text-start', id: 't' },
+  ];
+  chunks.forEach((delta, index) => {
+    if (options.errorAfter === index)
+      parts.push({ type: 'error', error: options.error ?? providerError(503) });
+    parts.push({ type: 'text-delta', id: 't', delta });
+  });
+  if (options.errorAfter === undefined) {
+    parts.push({ type: 'text-end', id: 't' });
+    parts.push({
+      type: 'finish',
+      finishReason: { unified: 'stop', raw: 'STOP' },
+      usage: {
+        inputTokens: {
+          total: options.usage?.input ?? 300,
+          noCache: options.usage?.input ?? 300,
+          cacheRead: 0,
+          cacheWrite: undefined,
+        },
+        outputTokens: {
+          total: options.usage?.output ?? 60,
+          text: options.usage?.output ?? 60,
+          reasoning: 0,
+        },
+      },
+    });
+  } else if (options.errorAfter >= chunks.length) {
+    parts.push({ type: 'error', error: options.error ?? providerError(503) });
+  }
+  // Sau sự kiện lỗi, stream thật sẽ dừng: cắt bỏ phần còn lại
+  const errorIndex = parts.findIndex((p) => p.type === 'error');
+  return {
+    stream: simulateReadableStream({
+      chunks: errorIndex >= 0 ? parts.slice(0, errorIndex + 1) : parts,
+    }),
+  };
+}
 
 export type DoGenerate = (
   options: LanguageModelV4CallOptions,
@@ -71,18 +128,24 @@ export function promptText(options: LanguageModelV4CallOptions): string {
     .join('\n');
 }
 
-export function createMockModels(doGenerate: Partial<Record<ModelTier, DoGenerate>> = {}) {
+export function createMockModels(
+  doGenerate: Partial<Record<ModelTier, DoGenerate>> = {},
+  doStream: Partial<Record<ModelTier, DoStream>> = {},
+) {
   const fallback: DoGenerate = async () => jsonResult({ text: 'Kết quả giả.' });
+  const fallbackStream: DoStream = async () => textStream(['Kết quả ', 'giả.']);
   return {
     main: new MockLanguageModelV4({
       provider: 'google',
       modelId: MODEL_IDS.main,
       doGenerate: doGenerate.main ?? fallback,
+      doStream: doStream.main ?? fallbackStream,
     }),
     fast: new MockLanguageModelV4({
       provider: 'google',
       modelId: MODEL_IDS.fast,
       doGenerate: doGenerate.fast ?? fallback,
+      doStream: doStream.fast ?? fallbackStream,
     }),
   };
 }

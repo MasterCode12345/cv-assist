@@ -5,6 +5,7 @@ import {
   createEmptyCv,
   createListItem,
   newId,
+  upgradeLegacyCv,
   type CvInput,
 } from '../src/index.js';
 import { SAMPLE_CV_EN, SAMPLE_CV_VI } from '../src/samples.js';
@@ -102,5 +103,55 @@ describe('factory', () => {
 
   it('createListItem báo lỗi khi kỹ năng không có tên', () => {
     expect(() => createListItem('skills')).toThrow();
+  });
+});
+
+describe('mục Ngoại ngữ (languages[])', () => {
+  it('nhận ngoại ngữ có trình độ và chứng chỉ; trình độ mặc định null', () => {
+    const cv = CvSchema.parse({
+      languages: [
+        { id: 'l1', language: 'Tiếng Anh', fluency: 'fluent', certificate: 'IELTS 7.0' },
+        { id: 'l2', language: 'Tiếng Nhật' },
+      ],
+    });
+    expect(cv.languages[0]).toEqual({
+      id: 'l1',
+      language: 'Tiếng Anh',
+      fluency: 'fluent',
+      certificate: 'IELTS 7.0',
+    });
+    expect(cv.languages[1]).toMatchObject({ fluency: null, certificate: '' });
+    expect(SAMPLE_CV_VI.languages.map((l) => l.certificate)).toEqual(['TOEIC 750', 'JLPT N4']);
+  });
+
+  it.each([
+    ['trình độ lạ', { languages: [{ id: 'l1', language: 'Anh', fluency: 'expert' }] }],
+    ['quá 10 ngoại ngữ', { languages: Array.from({ length: 11 }, (_, i) => ({ id: `l${i}` })) }],
+    [
+      'nhóm kỹ năng "language" cũ',
+      { skills: [{ id: 's1', name: 'Tiếng Anh', category: 'language' }] },
+    ],
+  ])('từ chối: %s', (_label, input) => {
+    expect(CvSchema.safeParse(input).success).toBe(false);
+  });
+
+  it('upgradeLegacyCv chuyển kỹ năng nhóm "language" cũ sang languages[]', () => {
+    const legacy = {
+      skills: [
+        { id: 's1', name: 'React', category: 'professional' },
+        { id: 's2', name: 'Tiếng Anh (đọc hiểu tài liệu)', category: 'language' },
+      ],
+      languages: [{ id: 'l0', language: 'Tiếng Pháp', fluency: 'basic', certificate: '' }],
+    };
+    const cv = CvSchema.parse(upgradeLegacyCv(legacy));
+    expect(cv.skills.map((s) => s.name)).toEqual(['React']);
+    expect(cv.languages.map((l) => [l.language, l.fluency])).toEqual([
+      ['Tiếng Pháp', 'basic'],
+      ['Tiếng Anh (đọc hiểu tài liệu)', null],
+    ]);
+    // dữ liệu không có nhóm cũ thì giữ nguyên
+    const modern = { skills: [{ id: 's1', name: 'SQL' }] };
+    expect(upgradeLegacyCv(modern)).toBe(modern);
+    expect(upgradeLegacyCv(null)).toBeNull();
   });
 });

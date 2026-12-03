@@ -10,7 +10,10 @@ import {
   type Project,
   type Work,
 } from '@cv-assist/cv-schema';
+import { AiBulletsAssist } from '@/components/cv-ai/ai-bullets';
+import { AiTextareaField } from '@/components/cv-ai/ai-text-field';
 import { ChipInput } from '../chip-input';
+import { useEditorCv } from '../editor-context';
 import {
   DateRangeFields,
   HighlightsField,
@@ -29,6 +32,7 @@ export function ExperienceForm({
   items: readonly Work[];
   onChange: (items: Work[]) => void;
 }) {
+  const { language } = useEditorCv();
   return (
     <ListEditor
       items={items}
@@ -60,21 +64,39 @@ export function ExperienceForm({
             className="sm:col-span-2"
           />
           <DateRangeFields value={w} onChange={update} currentLabel="Tôi đang làm ở đây" />
-          <TextAreaField
+          <AiTextareaField
             label="Mô tả công việc"
             value={w.summary}
             onChange={(summary) => update({ summary })}
             maxLength={LIMITS.description}
             className="sm:col-span-2"
             placeholder="Bạn phụ trách việc gì, làm với ai, dùng công cụ gì…"
+            language={language}
+            item="work.summary"
           />
-          <HighlightsField
-            label="Thành tích nổi bật (gạch đầu dòng)"
-            value={w.highlights}
+          <AiBulletsAssist
+            section="experience"
+            title={w.position}
+            organization={w.name}
+            description={w.summary}
+            highlights={w.highlights}
             onChange={(highlights) => update({ highlights })}
-            className="sm:col-span-2"
-            placeholder="Mở đầu bằng động từ và nêu kết quả, ví dụ: Giảm 20% thời gian xử lý đơn hàng…"
-          />
+            language={language}
+            item="work.highlights"
+          >
+            {({ button, panel }) => (
+              <div className="space-y-2 sm:col-span-2">
+                <HighlightsField
+                  label="Thành tích nổi bật (gạch đầu dòng)"
+                  value={w.highlights}
+                  onChange={(highlights) => update({ highlights })}
+                  placeholder="Mở đầu bằng động từ và nêu kết quả, ví dụ: Giảm 20% thời gian xử lý đơn hàng…"
+                  aside={button}
+                />
+                {panel}
+              </div>
+            )}
+          </AiBulletsAssist>
         </>
       )}
     />
@@ -247,6 +269,7 @@ export function ProjectsForm({
   items: readonly Project[];
   onChange: (items: Project[]) => void;
 }) {
+  const { language } = useEditorCv();
   return (
     <ListEditor
       items={items}
@@ -278,19 +301,37 @@ export function ProjectsForm({
             maxLength={LIMITS.mediumText}
           />
           <DateRangeFields value={p} onChange={update} currentLabel="Dự án đang thực hiện" />
-          <TextAreaField
+          <AiTextareaField
             label="Mô tả dự án"
             value={p.description}
             onChange={(description) => update({ description })}
             maxLength={LIMITS.description}
             className="sm:col-span-2"
+            language={language}
+            item="projects.description"
           />
-          <HighlightsField
-            label="Đóng góp nổi bật (gạch đầu dòng)"
-            value={p.highlights}
+          <AiBulletsAssist
+            section="project"
+            title={[p.name, p.role].filter(Boolean).join(' – ')}
+            organization={p.entity}
+            description={p.description}
+            highlights={p.highlights}
             onChange={(highlights) => update({ highlights })}
-            className="sm:col-span-2"
-          />
+            language={language}
+            item="projects.highlights"
+          >
+            {({ button, panel }) => (
+              <div className="space-y-2 sm:col-span-2">
+                <HighlightsField
+                  label="Đóng góp nổi bật (gạch đầu dòng)"
+                  value={p.highlights}
+                  onChange={(highlights) => update({ highlights })}
+                  aside={button}
+                />
+                {panel}
+              </div>
+            )}
+          </AiBulletsAssist>
           <ChipInput
             label="Công nghệ sử dụng"
             values={p.keywords}
@@ -323,6 +364,7 @@ export function ActivitiesForm({
   items: readonly Activity[];
   onChange: (items: Activity[]) => void;
 }) {
+  const { language } = useEditorCv();
   return (
     <ListEditor
       items={items}
@@ -347,13 +389,15 @@ export function ActivitiesForm({
             maxLength={LIMITS.mediumText}
           />
           <DateRangeFields value={a} onChange={update} currentLabel="Tôi đang tham gia" />
-          <TextAreaField
+          <AiTextareaField
             label="Mô tả"
             value={a.summary}
             onChange={(summary) => update({ summary })}
             maxLength={LIMITS.description}
             rows={3}
             className="sm:col-span-2"
+            language={language}
+            item="activities.summary"
           />
           <HighlightsField
             label="Đóng góp nổi bật (gạch đầu dòng)"

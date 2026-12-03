@@ -406,6 +406,471 @@
         }
       }
     },
+    "/api/cv-ai/draft": {
+      "post": {
+        "summary": "Gợi ý chức danh, mục tiêu nghề nghiệp, kỹ năng và chứng chỉ (sau \"Tiếp tục với AI\")",
+        "description": "Model main, tự chuyển sang model fast nếu quá tải/hết giờ. Chỉ là gợi ý: người dùng chọn cái nào thì giao diện mới điền cái đó. Con số trong mục tiêu không có trong input bị thay bằng placeholder [X].",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-user-id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+            },
+            "required": true,
+            "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiDraftRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Các gợi ý.",
+            "headers": {
+              "x-cv-ai-request-id": {
+                "required": true,
+                "description": "Id của request AI (dùng cho /feedback).",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "description": "Id của request AI (dùng cho /feedback)."
+                }
+              },
+              "x-cv-ai-quota-limit": {
+                "required": true,
+                "description": "Số lượt AI mỗi ngày.",
+                "schema": {
+                  "type": "string",
+                  "description": "Số lượt AI mỗi ngày."
+                }
+              },
+              "x-cv-ai-quota-remaining": {
+                "required": true,
+                "description": "Số lượt còn lại hôm nay.",
+                "schema": {
+                  "type": "string",
+                  "description": "Số lượt còn lại hôm nay."
+                }
+              },
+              "x-cv-ai-model": {
+                "required": true,
+                "description": "Model thực sự đã tạo ra kết quả.",
+                "schema": {
+                  "type": "string",
+                  "description": "Model thực sự đã tạo ra kết quả."
+                }
+              },
+              "x-cv-ai-model-fallback-from": {
+                "description": "Chỉ có khi đã tự chuyển model: model ban đầu bị quá tải/hết giờ.",
+                "schema": {
+                  "description": "Chỉ có khi đã tự chuyển model: model ban đầu bị quá tải/hết giờ.",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiDraftResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR: dữ liệu không hợp lệ (details.issues).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED: thiếu hoặc sai x-api-key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "INPUT_TOO_LONG: body quá lớn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: hết lượt trong ngày (details: limit, remaining, resetAt).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "AI_PROVIDER_ERROR hoặc AI_OUTPUT_INVALID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AI_BUSY: provider quá tải hoặc chạm giới hạn mỗi phút (đã thử lại 2 lần; tác vụ dùng model main đã tự chuyển sang model fast mà vẫn lỗi; có header Retry-After nếu biết) · AI_DISABLED: module AI đang tắt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "AI_TIMEOUT: model phản hồi quá lâu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cv-ai/summary": {
+      "post": {
+        "summary": "Viết mục tiêu nghề nghiệp (stream)",
+        "description": "Gửi CV rút gọn (toCompactCv: không có thông tin cá nhân). Trả stream NDJSON, mỗi dòng một SummaryStreamEvent: start → delta… → done, hoặc error (AI_INTERRUPTED) nếu bị gián đoạn giữa chừng; khi đó bỏ phần chữ đã nhận và cho thử lại. Lỗi trước chữ đầu tiên trả JSON lỗi như các endpoint khác. Model main lỗi trước chữ đầu tiên thì tự chuyển sang model fast.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-user-id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+            },
+            "required": true,
+            "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummaryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stream NDJSON (application/x-ndjson), mỗi dòng một sự kiện.",
+            "headers": {
+              "x-cv-ai-request-id": {
+                "required": true,
+                "description": "Id của request AI (dùng cho /feedback).",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "description": "Id của request AI (dùng cho /feedback)."
+                }
+              },
+              "x-cv-ai-quota-limit": {
+                "required": true,
+                "description": "Số lượt AI mỗi ngày.",
+                "schema": {
+                  "type": "string",
+                  "description": "Số lượt AI mỗi ngày."
+                }
+              },
+              "x-cv-ai-quota-remaining": {
+                "required": true,
+                "description": "Số lượt còn lại hôm nay.",
+                "schema": {
+                  "type": "string",
+                  "description": "Số lượt còn lại hôm nay."
+                }
+              },
+              "x-cv-ai-model": {
+                "required": true,
+                "description": "Model thực sự đã tạo ra kết quả.",
+                "schema": {
+                  "type": "string",
+                  "description": "Model thực sự đã tạo ra kết quả."
+                }
+              },
+              "x-cv-ai-model-fallback-from": {
+                "description": "Chỉ có khi đã tự chuyển model: model ban đầu bị quá tải/hết giờ.",
+                "schema": {
+                  "description": "Chỉ có khi đã tự chuyển model: model ban đầu bị quá tải/hết giờ.",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryStreamEvent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR: dữ liệu không hợp lệ (details.issues).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED: thiếu hoặc sai x-api-key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "INPUT_TOO_LONG: body quá lớn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: hết lượt trong ngày (details: limit, remaining, resetAt).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "AI_PROVIDER_ERROR hoặc AI_OUTPUT_INVALID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AI_BUSY: provider quá tải hoặc chạm giới hạn mỗi phút (đã thử lại 2 lần; tác vụ dùng model main đã tự chuyển sang model fast mà vẫn lỗi; có header Retry-After nếu biết) · AI_DISABLED: module AI đang tắt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "AI_TIMEOUT: model phản hồi quá lâu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cv-ai/rewrite-bullets": {
+      "post": {
+        "summary": "Viết lại mô tả kinh nghiệm / dự án thành gạch đầu dòng",
+        "description": "Động từ hành động + việc đã làm + kết quả. Lớp chặn bằng code: con số không có trong input bị thay bằng placeholder [X%] / [X] và hasPlaceholders = true.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-user-id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+            },
+            "required": true,
+            "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewriteBulletsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Các gạch đầu dòng đề xuất.",
+            "headers": {
+              "x-cv-ai-request-id": {
+                "required": true,
+                "description": "Id của request AI (dùng cho /feedback).",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "description": "Id của request AI (dùng cho /feedback)."
+                }
+              },
+              "x-cv-ai-quota-limit": {
+                "required": true,
+                "description": "Số lượt AI mỗi ngày.",
+                "schema": {
+                  "type": "string",
+                  "description": "Số lượt AI mỗi ngày."
+                }
+              },
+              "x-cv-ai-quota-remaining": {
+                "required": true,
+                "description": "Số lượt còn lại hôm nay.",
+                "schema": {
+                  "type": "string",
+                  "description": "Số lượt còn lại hôm nay."
+                }
+              },
+              "x-cv-ai-model": {
+                "required": true,
+                "description": "Model thực sự đã tạo ra kết quả.",
+                "schema": {
+                  "type": "string",
+                  "description": "Model thực sự đã tạo ra kết quả."
+                }
+              },
+              "x-cv-ai-model-fallback-from": {
+                "description": "Chỉ có khi đã tự chuyển model: model ban đầu bị quá tải/hết giờ.",
+                "schema": {
+                  "description": "Chỉ có khi đã tự chuyển model: model ban đầu bị quá tải/hết giờ.",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewriteBulletsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR: dữ liệu không hợp lệ (details.issues).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED: thiếu hoặc sai x-api-key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "INPUT_TOO_LONG: body quá lớn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: hết lượt trong ngày (details: limit, remaining, resetAt).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "AI_PROVIDER_ERROR hoặc AI_OUTPUT_INVALID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AI_BUSY: provider quá tải hoặc chạm giới hạn mỗi phút (đã thử lại 2 lần; tác vụ dùng model main đã tự chuyển sang model fast mà vẫn lỗi; có header Retry-After nếu biết) · AI_DISABLED: module AI đang tắt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "AI_TIMEOUT: model phản hồi quá lâu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/cv-ai/feedback": {
       "post": {
         "summary": "Ghi nhận người dùng bấm Dùng hay Bỏ một gợi ý",
@@ -867,6 +1332,365 @@
           "language"
         ]
       },
+      "AiDraftRequest": {
+        "type": "object",
+        "properties": {
+          "industry": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Ngành nghề",
+            "example": "Kế toán – Kiểm toán"
+          },
+          "specialization": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Chuyên môn",
+            "example": "Kế toán tổng hợp"
+          },
+          "yearsOfExperience": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "multipleOf": 0.5,
+            "description": "Số năm kinh nghiệm",
+            "example": 3
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ],
+            "description": "Ngôn ngữ CV (ngôn ngữ của gợi ý)"
+          },
+          "template": {
+            "type": "string",
+            "enum": [
+              "modern",
+              "professional",
+              "creative",
+              "ats"
+            ],
+            "description": "Mẫu CV đã chọn (ảnh hưởng giọng văn)."
+          }
+        },
+        "required": [
+          "industry",
+          "specialization",
+          "yearsOfExperience",
+          "language",
+          "template"
+        ]
+      },
+      "SummaryRequest": {
+        "type": "object",
+        "properties": {
+          "cv": {
+            "$ref": "#/components/schemas/CvCompact"
+          },
+          "targetTitle": {
+            "default": "",
+            "type": "string",
+            "maxLength": 100
+          },
+          "tone": {
+            "default": "professional",
+            "type": "string",
+            "enum": [
+              "professional",
+              "friendly",
+              "confident"
+            ]
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ]
+          }
+        },
+        "required": [
+          "cv",
+          "language"
+        ]
+      },
+      "CvCompact": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ]
+          },
+          "target": {
+            "default": {},
+            "type": "object",
+            "properties": {
+              "industry": {
+                "default": "",
+                "type": "string",
+                "maxLength": 100
+              },
+              "specialization": {
+                "default": "",
+                "type": "string",
+                "maxLength": 100
+              },
+              "yearsOfExperience": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 50
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "label": {
+            "default": "",
+            "type": "string",
+            "maxLength": 100
+          },
+          "summary": {
+            "default": "",
+            "type": "string",
+            "maxLength": 2000
+          },
+          "work": {
+            "default": [],
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "position": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 150
+                },
+                "company": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 150
+                },
+                "startDate": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 10
+                },
+                "endDate": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 10
+                },
+                "isCurrent": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "summary": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 600
+                },
+                "highlights": {
+                  "default": [],
+                  "maxItems": 5,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                }
+              }
+            }
+          },
+          "education": {
+            "default": [],
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "institution": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 150
+                },
+                "area": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 150
+                },
+                "studyType": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "endDate": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 10
+                }
+              }
+            }
+          },
+          "skills": {
+            "default": [],
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          "languages": {
+            "default": [],
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "language": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 50
+                },
+                "fluency": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "basic",
+                        "conversational",
+                        "intermediate",
+                        "fluent",
+                        "native"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "certificate": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 50
+                }
+              }
+            }
+          },
+          "certificates": {
+            "default": [],
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 150
+            }
+          },
+          "projects": {
+            "default": [],
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 150
+                },
+                "role": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 100
+                },
+                "description": {
+                  "default": "",
+                  "type": "string",
+                  "maxLength": 600
+                },
+                "highlights": {
+                  "default": [],
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                }
+              }
+            }
+          },
+          "awards": {
+            "default": [],
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 150
+            }
+          }
+        },
+        "required": [
+          "language"
+        ],
+        "description": "CV rút gọn gửi cho AI: không có họ tên, ngày sinh, giới tính, email, SĐT, địa chỉ, ảnh. Tạo bằng toCompactCv(cv)."
+      },
+      "RewriteBulletsRequest": {
+        "type": "object",
+        "properties": {
+          "section": {
+            "type": "string",
+            "enum": [
+              "experience",
+              "project"
+            ]
+          },
+          "title": {
+            "default": "",
+            "description": "Vị trí / tên dự án.",
+            "type": "string",
+            "maxLength": 150
+          },
+          "organization": {
+            "default": "",
+            "description": "Công ty / khách hàng.",
+            "type": "string",
+            "maxLength": 150
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 3000,
+            "description": "Mô tả gốc do người dùng viết."
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ]
+          }
+        },
+        "required": [
+          "section",
+          "text",
+          "language"
+        ]
+      },
       "FeedbackRequest": {
         "type": "object",
         "properties": {
@@ -1214,7 +2038,6 @@
                         "professional",
                         "tools",
                         "soft",
-                        "language",
                         "other"
                       ]
                     },
@@ -1239,6 +2062,52 @@
                   "required": [
                     "id",
                     "name"
+                  ]
+                }
+              },
+              "languages": {
+                "default": [],
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "language": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 50
+                    },
+                    "fluency": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "basic",
+                            "conversational",
+                            "intermediate",
+                            "fluent",
+                            "native"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "certificate": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 50
+                    }
+                  },
+                  "required": [
+                    "id"
                   ]
                 }
               },
@@ -1533,6 +2402,7 @@
                   "AI_OUTPUT_INVALID",
                   "AI_DISABLED",
                   "AI_TIMEOUT",
+                  "AI_INTERRUPTED",
                   "INTERNAL_ERROR"
                 ]
               },
@@ -1661,6 +2531,273 @@
         "required": [
           "requestId",
           "text",
+          "model",
+          "fallbackFrom"
+        ],
+        "additionalProperties": false
+      },
+      "AiDraftResponse": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Id của request AI."
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "description": "Gợi ý chức danh."
+          },
+          "summaries": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            },
+            "description": "2–3 phương án mục tiêu nghề nghiệp."
+          },
+          "skills": {
+            "type": "object",
+            "properties": {
+              "professional": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "soft": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              }
+            },
+            "required": [
+              "professional",
+              "tools",
+              "soft"
+            ],
+            "additionalProperties": false
+          },
+          "certifications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 150
+                },
+                "issuer": {
+                  "type": "string",
+                  "maxLength": 150
+                }
+              },
+              "required": [
+                "name",
+                "issuer"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "model": {
+            "type": "string",
+            "description": "Model thực sự đã tạo ra kết quả (model fast nếu đã tự chuyển).",
+            "example": "gemini-3.5-flash-lite"
+          },
+          "fallbackFrom": {
+            "description": "Model ban đầu nếu hệ thống đã tự chuyển sang model khác vì model ban đầu quá tải hoặc hết giờ; null nếu không chuyển.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "titles",
+          "summaries",
+          "skills",
+          "certifications",
+          "model",
+          "fallbackFrom"
+        ],
+        "additionalProperties": false
+      },
+      "SummaryStreamEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "start"
+              },
+              "requestId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "Id của request AI."
+              },
+              "model": {
+                "type": "string",
+                "description": "Model thực sự đã tạo ra kết quả (model fast nếu đã tự chuyển).",
+                "example": "gemini-3.5-flash-lite"
+              },
+              "fallbackFrom": {
+                "description": "Model ban đầu nếu hệ thống đã tự chuyển sang model khác vì model ban đầu quá tải hoặc hết giờ; null nếu không chuyển.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "type",
+              "requestId",
+              "model",
+              "fallbackFrom"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "delta"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "done"
+              },
+              "requestId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "description": "Id của request AI."
+              }
+            },
+            "required": [
+              "type",
+              "requestId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "error"
+              },
+              "code": {
+                "type": "string",
+                "enum": [
+                  "VALIDATION_ERROR",
+                  "CONSENT_REQUIRED",
+                  "UNAUTHORIZED",
+                  "NOT_FOUND",
+                  "INPUT_TOO_LONG",
+                  "FILE_TOO_LARGE",
+                  "UNSUPPORTED_FILE",
+                  "FILE_UNREADABLE",
+                  "TOO_MANY_PAGES",
+                  "RATE_LIMITED",
+                  "AI_BUSY",
+                  "AI_PROVIDER_ERROR",
+                  "AI_OUTPUT_INVALID",
+                  "AI_DISABLED",
+                  "AI_TIMEOUT",
+                  "AI_INTERRUPTED",
+                  "INTERNAL_ERROR"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "type": "object"
+      },
+      "RewriteBulletsResponse": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Id của request AI."
+          },
+          "bullets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          },
+          "hasPlaceholders": {
+            "type": "boolean",
+            "description": "true nếu có chỗ [ ] người dùng cần tự điền (ví dụ [X%])."
+          },
+          "model": {
+            "type": "string",
+            "description": "Model thực sự đã tạo ra kết quả (model fast nếu đã tự chuyển).",
+            "example": "gemini-3.5-flash-lite"
+          },
+          "fallbackFrom": {
+            "description": "Model ban đầu nếu hệ thống đã tự chuyển sang model khác vì model ban đầu quá tải hoặc hết giờ; null nếu không chuyển.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "bullets",
+          "hasPlaceholders",
           "model",
           "fallbackFrom"
         ],
@@ -2093,7 +3230,6 @@
                         "professional",
                         "tools",
                         "soft",
-                        "language",
                         "other"
                       ]
                     },
@@ -2120,6 +3256,56 @@
                     "name",
                     "category",
                     "level"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "languages": {
+                "default": [],
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "language": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 50
+                    },
+                    "fluency": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "basic",
+                            "conversational",
+                            "intermediate",
+                            "fluent",
+                            "native"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "certificate": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 50
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "language",
+                    "fluency",
+                    "certificate"
                   ],
                   "additionalProperties": false
                 }
@@ -2401,6 +3587,7 @@
               "work",
               "education",
               "skills",
+              "languages",
               "certificates",
               "awards",
               "projects",

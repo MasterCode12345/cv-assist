@@ -57,7 +57,12 @@ describe('POST /api/cv-ai/improve-text', () => {
       const prompt = promptText(call);
       expect(prompt).toContain(EXPECTED[action].instruction);
       expect(prompt).toContain(`<user_data>\n${TEXT}\n</user_data>`);
-      expect(prompt).toContain('Keep placeholders in square brackets');
+      if (action === 'translate') {
+        expect(prompt).toContain('[số năm] → [number of years]');
+        expect(prompt).not.toContain('exactly as they are');
+      } else {
+        expect(prompt).toContain('Keep placeholders in square brackets');
+      }
       expect(prompt).toContain('never turn it into bullet points');
       if (action === 'translate') expect(prompt).toContain('into English');
       if (action === 'fix') expect(prompt).toContain('Keep the original language of the text');

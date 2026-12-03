@@ -1,6 +1,13 @@
 'use client';
 
-import { GENDERS, GENDER_LABELS, LIMITS, type Basics, type Gender } from '@cv-assist/cv-schema';
+import {
+  GENDERS,
+  GENDER_LABELS,
+  LIMITS,
+  toCompactCv,
+  type Basics,
+  type Gender,
+} from '@cv-assist/cv-schema';
 import { ImageUpIcon, Trash2Icon } from 'lucide-react';
 import { useId, useRef } from 'react';
 import { toast } from 'sonner';
@@ -12,8 +19,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { AiTextareaField } from '@/components/cv-ai/ai-text-field';
 import { resizeAvatarToDataUrl } from '@/lib/image';
-import { Field, TextAreaField, TextField } from '../fields';
+import { useEditorCv } from '../editor-context';
+import { Field, TextField } from '../fields';
 
 const NO_GENDER = 'none';
 
@@ -25,6 +34,7 @@ export function PersonalForm({
   onChange: (patch: Partial<Basics>) => void;
 }) {
   const genderId = useId();
+  const cv = useEditorCv();
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function handleImage(file: File | undefined) {
@@ -153,7 +163,7 @@ export function PersonalForm({
         </div>
       </Field>
 
-      <TextAreaField
+      <AiTextareaField
         label="Mục tiêu nghề nghiệp"
         value={basics.summary}
         onChange={(summary) => onChange({ summary })}
@@ -161,6 +171,13 @@ export function PersonalForm({
         rows={5}
         className="sm:col-span-2"
         placeholder="2–4 câu: bạn là ai, thế mạnh nổi bật và mong muốn trong công việc tới."
+        language={cv.language}
+        item="basics.summary"
+        summaryInput={() => ({
+          cv: toCompactCv(cv),
+          targetTitle: cv.basics.label,
+          language: cv.language,
+        })}
       />
     </div>
   );

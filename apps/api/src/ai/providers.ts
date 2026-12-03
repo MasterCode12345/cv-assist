@@ -3,6 +3,7 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import type { LanguageModel } from 'ai';
 import { providerApiKey, type Env } from '../config/env.js';
+import { createMockLanguageModel } from './mock-provider.js';
 
 /** main: bóc tách và viết nội dung; fast: tác vụ nhẹ (gợi ý kỹ năng, sửa chính tả). */
 export type ModelTier = 'main' | 'fast';
@@ -28,12 +29,18 @@ export function createModelRegistry(env: Env): ModelRegistry {
     fast: env.CV_AI_MODEL_FAST,
   };
   const provider = env.CV_AI_PROVIDER;
+  if (provider === 'mock') {
+    modelIds.main ??= 'mock-main';
+    modelIds.fast ??= 'mock-fast';
+  }
   const factory: (modelId: string) => LanguageModel =
     provider === 'google'
       ? createGoogleGenerativeAI({ apiKey })
       : provider === 'openai'
         ? createOpenAI({ apiKey })
-        : createAnthropic({ apiKey });
+        : provider === 'anthropic'
+          ? createAnthropic({ apiKey })
+          : createMockLanguageModel;
 
   return {
     resolve(tier) {

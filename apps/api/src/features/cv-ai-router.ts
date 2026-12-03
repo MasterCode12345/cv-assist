@@ -2,6 +2,9 @@ import type { AiStatusResponse } from '@cv-assist/cv-schema';
 import express, { type Router } from 'express';
 import { buildOpenApiDocument } from '../openapi/document.js';
 import { beginAiRequest, requireAi } from './ai-request.js';
+import { aiDraftHandler } from './draft.js';
+import { rewriteBulletsHandler } from './rewrite-bullets.js';
+import { summaryHandler } from './summary.js';
 import type { FeatureDeps } from './deps.js';
 import { feedbackHandler } from './feedback.js';
 import { improveTextHandler } from './improve-text.js';
@@ -40,6 +43,27 @@ export function createCvAiRouter(deps: FeatureDeps): Router {
     requireAi(deps),
     jsonBody,
     improveTextHandler(deps),
+  );
+  router.post(
+    '/draft',
+    beginAiRequest('draft', deps),
+    requireAi(deps),
+    jsonBody,
+    aiDraftHandler(deps),
+  );
+  router.post(
+    '/summary',
+    beginAiRequest('summary', deps),
+    requireAi(deps),
+    jsonBody,
+    summaryHandler(deps),
+  );
+  router.post(
+    '/rewrite-bullets',
+    beginAiRequest('rewrite-bullets', deps),
+    requireAi(deps),
+    jsonBody,
+    rewriteBulletsHandler(deps),
   );
   router.post('/feedback', requireAi(deps), express.json({ limit: '16kb' }), feedbackHandler(deps));
 

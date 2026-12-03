@@ -4,6 +4,7 @@ import {
   cleanSkillName,
   cleanSuggestions,
   excludeExisting,
+  excludeTargets,
   skillCore,
 } from '../../src/features/skills.js';
 import { PROMPT_VERSION } from '../../src/prompts/index.js';
@@ -67,6 +68,23 @@ describe('làm sạch gợi ý kỹ năng', () => {
       tools: ['HTKK', 'eTax'],
       soft: ['Quản lý thời gian'],
     });
+  });
+
+  it('bỏ gợi ý trùng ngành/chuyên môn đã chọn, không phân biệt hoa thường và dấu', () => {
+    const result = excludeTargets(
+      {
+        professional: [
+          'KẾ TOÁN TỔNG HỢP',
+          'Ke toan tong hop',
+          'Kế toán thuế',
+          'Kỹ năng kế toán tổng hợp',
+        ],
+        tools: ['MISA'],
+        soft: ['Kế toán – Kiểm toán'],
+      },
+      ['Kế toán – Kiểm toán', 'Kế toán tổng hợp'],
+    );
+    expect(result).toEqual({ professional: ['Kế toán thuế'], tools: ['MISA'], soft: [] });
   });
 
   it('bỏ biến thể gần trùng ngay trong danh sách model trả về', () => {

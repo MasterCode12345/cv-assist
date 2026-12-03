@@ -10,11 +10,17 @@ export function loadRootEnvFile(path: string = ROOT_ENV_PATH): void {
   if (existsSync(path)) process.loadEnvFile(path);
 }
 
-export const AI_PROVIDERS = ['google', 'openai', 'anthropic'] as const;
+/**
+ * google | openai | anthropic: provider thật.
+ * mock: model GIẢ LẬP trả nội dung mẫu, không gọi mạng, không cần key. Chỉ dùng để phát triển
+ * giao diện và chạy thử trọn luồng trên trình duyệt; bị chặn khi NODE_ENV=production.
+ */
+export const AI_PROVIDERS = ['google', 'openai', 'anthropic', 'mock'] as const;
 export type AiProviderName = (typeof AI_PROVIDERS)[number];
+type RealProvider = Exclude<AiProviderName, 'mock'>;
 
 /** Tên biến môi trường chứa API key của từng provider (đúng tên mà AI SDK dùng). */
-export const PROVIDER_KEY_ENV: Record<AiProviderName, ProviderKeyEnvName> = {
+export const PROVIDER_KEY_ENV: Record<RealProvider, ProviderKeyEnvName> = {
   google: 'GOOGLE_GENERATIVE_AI_API_KEY',
   openai: 'OPENAI_API_KEY',
   anthropic: 'ANTHROPIC_API_KEY',
@@ -22,6 +28,16 @@ export const PROVIDER_KEY_ENV: Record<AiProviderName, ProviderKeyEnvName> = {
 type ProviderKeyEnvName = 'GOOGLE_GENERATIVE_AI_API_KEY' | 'OPENAI_API_KEY' | 'ANTHROPIC_API_KEY';
 
 const booleanString = z.enum(['true', 'false']).transform((value) => value === 'true');
+
+/** Tên model: chỉ chữ, số và . _ : / - (bắt lỗi gõ như "CV_AI_MODEL=CV_AI_MODEL=..."). */
+const ModelIdSchema = z
+  .string()
+  .min(1)
+  .max(100)
+  .regex(
+    /^[A-Za-z0-9._:/-]+$/,
+    'Tên model chỉ gồm chữ, số và các ký tự . _ : / - (kiểm tra lỗi gõ).',
+  );
 
 export const EnvSchema = z
   .object({
@@ -33,8 +49,8 @@ export const EnvSchema = z
       .min(24, 'Phải dài ít nhất 24 ký tự (tạo nhanh: openssl rand -hex 32)'),
     CV_AI_ENABLED: booleanString.default(false),
     CV_AI_PROVIDER: z.enum(AI_PROVIDERS).default('google'),
-    CV_AI_MODEL: z.string().min(1).max(100).optional(),
-    CV_AI_MODEL_FAST: z.string().min(1).max(100).optional(),
+    CV_AI_MODEL: ModelIdSchema.optional(),
+    CV_AI_MODEL_FAST: ModelIdSchema.optional(),
     GOOGLE_GENERATIVE_AI_API_KEY: z.string().min(1).optional(),
     OPENAI_API_KEY: z.string().min(1).optional(),
     ANTHROPIC_API_KEY: z.string().min(1).optional(),
@@ -43,7 +59,14 @@ export const EnvSchema = z
     CV_AI_PARSE_MAX_PAGES: z.coerce.number().int().min(1).max(50).default(5),
   })
   .superRefine((env, ctx) => {
-    if (!env.CV_AI_ENABLED) return;
+    if (env.CV_AI_PROVIDER === 'mock' && env.NODE_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CV_AI_PROVIDER'],
+        message: 'Không được dùng provider "mock" (giả lập) khi NODE_ENV=production.',
+      });
+    }
+    if (!env.CV_AI_ENABLED || env.CV_AI_PROVIDER === 'mock') return;
     for (const name of ['CV_AI_MODEL', 'CV_AI_MODEL_FAST'] as const) {
       if (!env[name]) {
         ctx.addIssue({
@@ -83,5 +106,5 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
 
 /** API key của provider đang chọn (chỉ dùng để khởi tạo provider; không bao giờ log). */
 export function providerApiKey(env: Env): string | undefined {
-  return env[PROVIDER_KEY_ENV[env.CV_AI_PROVIDER]];
+  return env.CV_AI_PROVIDER === 'mock' ? undefined : env[PROVIDER_KEY_ENV[env.CV_AI_PROVIDER]];
 }

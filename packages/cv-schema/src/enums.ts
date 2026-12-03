@@ -9,12 +9,25 @@ export type Template = (typeof TEMPLATES)[number];
 export const GENDERS = ['male', 'female', 'other'] as const;
 export type Gender = (typeof GENDERS)[number];
 
-/** Nhóm kỹ năng. AI chỉ gợi ý 3 nhóm đầu; `language` và `other` do người dùng tự nhập. */
-export const SKILL_CATEGORIES = ['professional', 'tools', 'soft', 'language', 'other'] as const;
+/**
+ * Nhóm kỹ năng. AI chỉ gợi ý 3 nhóm đầu; `other` do người dùng tự nhập.
+ * Ngoại ngữ không còn là một nhóm kỹ năng mà là mục riêng `languages[]` (xem legacy.ts).
+ */
+export const SKILL_CATEGORIES = ['professional', 'tools', 'soft', 'other'] as const;
 export type SkillCategory = (typeof SKILL_CATEGORIES)[number];
 
 export const SKILL_LEVELS = ['basic', 'intermediate', 'advanced', 'expert'] as const;
 export type SkillLevel = (typeof SKILL_LEVELS)[number];
+
+/** Trình độ ngoại ngữ: Cơ bản, Giao tiếp, Khá, Thành thạo, Bản ngữ. */
+export const FLUENCY_LEVELS = [
+  'basic',
+  'conversational',
+  'intermediate',
+  'fluent',
+  'native',
+] as const;
+export type FluencyLevel = (typeof FLUENCY_LEVELS)[number];
 
 /** Các mục nội dung xuất hiện trong bản xem trước / PDF. */
 export const SECTION_KEYS = [
@@ -22,6 +35,7 @@ export const SECTION_KEYS = [
   'work',
   'education',
   'skills',
+  'languages',
   'certificates',
   'awards',
   'projects',

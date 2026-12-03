@@ -1,0 +1,119 @@
+import {
+  AiDraftResponseSchema,
+  IMPROVE_ACTIONS,
+  ImproveTextResponseSchema,
+  RewriteBulletsResponseSchema,
+  SkillsResponseSchema,
+  SummaryStreamEventSchema,
+  toCompactCv,
+} from '@cv-assist/cv-schema';
+import { SAMPLE_CV_EN } from '@cv-assist/cv-schema/samples';
+import { describe, expect, it } from 'vitest';
+import { createApp } from '../../src/app.js';
+import { createAiGateway } from '../../src/ai/gateway.js';
+import { createModelRegistry } from '../../src/ai/providers.js';
+import { parseEnv } from '../../src/config/env.js';
+import { createLogger } from '../../src/lib/logger.js';
+import { TEST_ENV, postJson, withServer } from '../helpers/app.js';
+import { createMemoryStores } from '../helpers/memory-stores.js';
+
+/*
+ * Provider giả lập (CV_AI_PROVIDER=mock) dùng để chạy thử giao diện không tốn lượt gọi.
+ * Test này giữ cho mọi endpoint vẫn chạy được với nó khi prompt thay đổi.
+ */
+const env = parseEnv({
+  DATABASE_URL: 'postgres://u:p@localhost:5433/db',
+  CV_AI_SERVICE_API_KEY: 'k'.repeat(32),
+  CV_AI_ENABLED: 'true',
+  CV_AI_PROVIDER: 'mock',
+  NODE_ENV: 'test',
+});
+const logger = createLogger({ silent: true });
+const app = createApp({
+  env: TEST_ENV,
+  logger,
+  checkDb: async () => true,
+  stores: createMemoryStores(),
+  ai: createAiGateway(createModelRegistry(env), { logger }),
+});
+const target = {
+  industry: 'Kế toán – Kiểm toán',
+  specialization: 'Kế toán thuế',
+  yearsOfExperience: 2,
+};
+
+describe('provider giả lập (mock)', () => {
+  it('không cần key; bị chặn khi NODE_ENV=production', () => {
+    expect(env.CV_AI_PROVIDER).toBe('mock');
+    expect(() =>
+      parseEnv({
+        ...env,
+        CV_AI_ENABLED: 'true',
+        NODE_ENV: 'production',
+      } as unknown as NodeJS.ProcessEnv),
+    ).toThrow(/mock/);
+  });
+
+  it('mọi endpoint AI chạy được và trả đúng schema', async () => {
+    await withServer(app, async (baseUrl) => {
+      const draft = AiDraftResponseSchema.parse(
+        await (
+          await postJson(baseUrl, '/api/cv-ai/draft', {
+            ...target,
+            template: 'modern',
+            language: 'vi',
+          })
+        ).json(),
+      );
+      expect(draft.model).toBe('mock-main');
+      expect(draft.summaries.length).toBeGreaterThan(0);
+
+      const skills = SkillsResponseSchema.parse(
+        await (
+          await postJson(baseUrl, '/api/cv-ai/skills', {
+            ...target,
+            language: 'vi',
+            existingSkills: ['Excel'],
+          })
+        ).json(),
+      );
+      // lọc trùng chuyên môn và gần trùng kỹ năng đã có
+      expect(skills.professional).not.toContain('Kế toán thuế');
+      expect(skills.tools).not.toContain('Excel nâng cao');
+
+      for (const action of IMPROVE_ACTIONS) {
+        const res = await postJson(baseUrl, '/api/cv-ai/improve-text', {
+          text: 'Tôi làm kế toán. Tôi lập báo cáo.',
+          action,
+          language: 'vi',
+        });
+        expect(ImproveTextResponseSchema.parse(await res.json()).text.length).toBeGreaterThan(0);
+      }
+
+      const bullets = RewriteBulletsResponseSchema.parse(
+        await (
+          await postJson(baseUrl, '/api/cv-ai/rewrite-bullets', {
+            section: 'experience',
+            text: 'Lập báo cáo thuế hằng tháng. Đối chiếu công nợ.',
+            language: 'vi',
+          })
+        ).json(),
+      );
+      // mock cố ý bịa "30%": lớp chặn phải thay bằng placeholder
+      expect(bullets.bullets.join(' ')).not.toContain('30');
+      expect(bullets.hasPlaceholders).toBe(true);
+
+      const res = await postJson(baseUrl, '/api/cv-ai/summary', {
+        cv: toCompactCv(SAMPLE_CV_EN),
+        language: 'en',
+      });
+      const events = (await res.text())
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => SummaryStreamEventSchema.parse(JSON.parse(line)));
+      expect(events[0]).toMatchObject({ type: 'start', model: 'mock-main' });
+      expect(events.at(-1)).toMatchObject({ type: 'done' });
+      expect(events.filter((e) => e.type === 'delta').length).toBeGreaterThan(5);
+    });
+  });
+});

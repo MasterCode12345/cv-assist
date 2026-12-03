@@ -1,5 +1,6 @@
 import type {
   EditorTabId,
+  FluencyLevel,
   Gender,
   Language,
   SectionKey,
@@ -17,6 +18,7 @@ export const SECTION_LABELS: Record<Language, Record<SectionKey, string>> = {
     work: 'KINH NGHIỆM LÀM VIỆC',
     education: 'HỌC VẤN',
     skills: 'KỸ NĂNG',
+    languages: 'NGOẠI NGỮ',
     certificates: 'CHỨNG CHỈ',
     awards: 'GIẢI THƯỞNG',
     projects: 'DỰ ÁN',
@@ -28,6 +30,7 @@ export const SECTION_LABELS: Record<Language, Record<SectionKey, string>> = {
     work: 'WORK EXPERIENCE',
     education: 'EDUCATION',
     skills: 'SKILLS',
+    languages: 'LANGUAGES',
     certificates: 'CERTIFICATIONS',
     awards: 'AWARDS',
     projects: 'PROJECTS',
@@ -96,15 +99,31 @@ export const SKILL_CATEGORY_LABELS: Record<Language, Record<SkillCategory, strin
     professional: 'Chuyên môn',
     tools: 'Công cụ',
     soft: 'Kỹ năng mềm',
-    language: 'Ngoại ngữ',
     other: 'Khác',
   },
   en: {
     professional: 'Professional',
     tools: 'Tools',
     soft: 'Soft skills',
-    language: 'Languages',
     other: 'Other',
+  },
+};
+
+/** Trình độ ngoại ngữ theo ngôn ngữ CV. */
+export const FLUENCY_LABELS: Record<Language, Record<FluencyLevel, string>> = {
+  vi: {
+    basic: 'Cơ bản',
+    conversational: 'Giao tiếp',
+    intermediate: 'Khá',
+    fluent: 'Thành thạo',
+    native: 'Bản ngữ',
+  },
+  en: {
+    basic: 'Basic',
+    conversational: 'Conversational',
+    intermediate: 'Intermediate',
+    fluent: 'Fluent',
+    native: 'Native',
   },
 };
 

@@ -33,9 +33,10 @@ export function Field({
 }) {
   return (
     <div className={cn('space-y-1.5', className)}>
-      <div className="flex min-h-5 items-end justify-between gap-2">
+      {/* flex-wrap: trên màn hẹp, nút AI và bộ đếm xuống dòng thay vì ép nhãn vỡ thành nhiều dòng. */}
+      <div className="flex min-h-5 flex-wrap items-end justify-between gap-x-2 gap-y-1">
         <Label htmlFor={htmlFor}>{label}</Label>
-        {aside}
+        {aside && <div className="ml-auto">{aside}</div>}
       </div>
       {children}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
@@ -150,12 +151,15 @@ export function HighlightsField({
   onChange,
   placeholder,
   className,
+  aside,
 }: {
   label: string;
   value: readonly string[];
   onChange: (value: string[]) => void;
   placeholder?: string;
   className?: string;
+  /** Nội dung thêm cạnh nhãn (ví dụ nút "Gợi ý bằng AI"). */
+  aside?: ReactNode;
 }) {
   const id = useId();
   const count = value.filter((line) => line.trim()).length;
@@ -165,7 +169,12 @@ export function HighlightsField({
       htmlFor={id}
       className={className}
       hint={`Mỗi dòng là một gạch đầu dòng, tối đa ${LIMITS.highlightsPerItem} dòng, mỗi dòng ${LIMITS.highlight} ký tự.`}
-      aside={<Counter value={count} max={LIMITS.highlightsPerItem} />}
+      aside={
+        <span className="flex items-center gap-2">
+          {aside}
+          <Counter value={count} max={LIMITS.highlightsPerItem} />
+        </span>
+      }
     >
       <Textarea
         id={id}

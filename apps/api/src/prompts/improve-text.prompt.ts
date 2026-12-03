@@ -22,7 +22,11 @@ export const IMPROVE_ACTION_TIER: Record<ImproveAction, ModelTier> = {
 };
 
 const KEEP_STRUCTURE =
-  'Keep the original structure exactly. If the input is a paragraph, return a paragraph: never turn it into bullet points or a list. If the input has bullet lines, return the same number of bullet lines with the same markers. Keep placeholders in square brackets such as [X%] exactly as they are.';
+  'Keep the original structure exactly. If the input is a paragraph, return a paragraph: never turn it into bullet points or a list. If the input has bullet lines, return the same number of bullet lines with the same markers.';
+const KEEP_PLACEHOLDERS =
+  'Keep placeholders in square brackets such as [X%] or [số khách hàng] exactly as they are.';
+const TRANSLATE_PLACEHOLDERS =
+  'Placeholders in square brackets must stay placeholders: keep the square brackets but translate the words inside them, e.g. [số năm] → [number of years], [số khách hàng] → [number of clients], [number of users] → [số người dùng]; keep [X%] unchanged.';
 
 function taskFor(action: ImproveAction, language: Language): string[] {
   switch (action) {
@@ -31,18 +35,21 @@ function taskFor(action: ImproveAction, language: Language): string[] {
         'Correct the spelling, grammar and punctuation of the text in <user_data>. For Vietnamese text, also fix missing or wrong diacritics.',
         'Do not rephrase, reorder, shorten or add anything beyond what is needed to make the text correct. If the text is already correct, return it unchanged.',
         KEEP_STRUCTURE,
+        KEEP_PLACEHOLDERS,
       ];
     case 'professional':
       return [
         'Rewrite the text in <user_data> so it reads professionally in a CV: concise, active voice, strong action verbs, no slang and no chatty first-person phrases.',
         'Keep every fact. Do not add achievements, numbers, tools or responsibilities that are not in the text.',
         KEEP_STRUCTURE,
+        KEEP_PLACEHOLDERS,
       ];
     case 'shorten':
       return [
         'Make the text in <user_data> clearly shorter, about half to two thirds of its original length.',
         'Keep the key facts, numbers, tools and results; remove repetition and filler words.',
         KEEP_STRUCTURE,
+        KEEP_PLACEHOLDERS,
       ];
     case 'translate':
       return [
@@ -50,6 +57,7 @@ function taskFor(action: ImproveAction, language: Language): string[] {
         'Use natural CV phrasing in the target language instead of a literal translation.',
         'Keep names of companies, schools, products and technologies, numbers and dates unchanged.',
         KEEP_STRUCTURE,
+        TRANSLATE_PLACEHOLDERS,
       ];
   }
 }

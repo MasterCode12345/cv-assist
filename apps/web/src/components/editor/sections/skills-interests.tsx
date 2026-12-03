@@ -1,15 +1,19 @@
 'use client';
 
 import {
+  FLUENCY_LABELS,
+  FLUENCY_LEVELS,
   LIMITS,
   SKILL_CATEGORIES,
   SKILL_CATEGORY_LABELS,
   createListItem,
+  type FluencyLevel,
   type Interest,
+  type LanguageItem,
   type Skill,
   type SkillCategory,
 } from '@cv-assist/cv-schema';
-import { PlusIcon, XIcon } from 'lucide-react';
+import { PlusIcon, Trash2Icon, XIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,7 +24,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { SkillSuggestions } from '@/components/cv-ai/skill-suggestions';
 import { ChipInput } from '../chip-input';
+import { useEditorCv } from '../editor-context';
 import { Field } from '../fields';
 
 const sameName = (a: string, b: string) =>
@@ -29,10 +35,16 @@ const sameName = (a: string, b: string) =>
 export function SkillsForm({
   items,
   onChange,
+  onSuggestAdd,
+  onSuggestRemove,
 }: {
   items: readonly Skill[];
   onChange: (items: Skill[]) => void;
+  /** Thêm kỹ năng từ chip gợi ý của AI; trả về id để hoàn tác. */
+  onSuggestAdd: (name: string, category: SkillCategory) => string;
+  onSuggestRemove: (id: string) => void;
 }) {
+  const cv = useEditorCv();
   const nameId = useId();
   const categoryId = useId();
   const [name, setName] = useState('');
@@ -57,6 +69,7 @@ export function SkillsForm({
 
   return (
     <div className="space-y-6">
+      <SkillSuggestions cv={cv} onAdd={onSuggestAdd} onRemove={onSuggestRemove} />
       <div className="grid gap-3 sm:grid-cols-[1fr_200px_auto] sm:items-end">
         <Field label="Tên kỹ năng" htmlFor={nameId} hint={error || undefined}>
           <Input
@@ -152,5 +165,111 @@ export function InterestsForm({
       placeholder="Ví dụ: Đọc sách"
       hint="Nhấn Enter hoặc dấu phẩy để thêm."
     />
+  );
+}
+
+const LANGUAGE_SUGGESTIONS = [
+  'Tiếng Anh',
+  'Tiếng Nhật',
+  'Tiếng Trung',
+  'Tiếng Hàn',
+  'Tiếng Pháp',
+  'Tiếng Đức',
+];
+const NO_FLUENCY = 'none';
+
+/** Khối "Ngoại ngữ" trong tab Kỹ năng: tên ngoại ngữ, trình độ (5 mức), chứng chỉ kèm điểm. */
+export function LanguagesForm({
+  items,
+  onChange,
+}: {
+  items: readonly LanguageItem[];
+  onChange: (items: LanguageItem[]) => void;
+}) {
+  const listId = useId();
+  const update = (id: string, patch: Partial<LanguageItem>) =>
+    onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+
+  return (
+    <section aria-labelledby={`${listId}-title`} className="space-y-3 border-t pt-5">
+      <div>
+        <h3 id={`${listId}-title`} className="font-semibold">
+          Ngoại ngữ
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          Ghi chứng chỉ kèm điểm ở đây (ví dụ IELTS 7.0, TOEIC 850, JLPT N2), không cần nhập lại ở
+          tab Chứng chỉ.
+        </p>
+      </div>
+      <datalist id={`${listId}-names`}>
+        {LANGUAGE_SUGGESTIONS.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+
+      {items.map((item, index) => (
+        <div
+          key={item.id}
+          className="grid gap-3 rounded-xl border bg-card p-3 sm:grid-cols-[1fr_170px_1fr_auto] sm:items-end"
+        >
+          <Field label="Ngoại ngữ" htmlFor={`${item.id}-language`}>
+            <Input
+              id={`${item.id}-language`}
+              list={`${listId}-names`}
+              value={item.language}
+              maxLength={LIMITS.languageName}
+              placeholder="Tiếng Anh"
+              onChange={(event) => update(item.id, { language: event.target.value })}
+            />
+          </Field>
+          <Field label="Trình độ" htmlFor={`${item.id}-fluency`}>
+            <Select
+              value={item.fluency ?? NO_FLUENCY}
+              onValueChange={(value) =>
+                update(item.id, { fluency: value === NO_FLUENCY ? null : (value as FluencyLevel) })
+              }
+            >
+              <SelectTrigger id={`${item.id}-fluency`} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_FLUENCY}>Chưa chọn</SelectItem>
+                {FLUENCY_LEVELS.map((level) => (
+                  <SelectItem key={level} value={level}>
+                    {FLUENCY_LABELS.vi[level]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field label="Chứng chỉ (nếu có)" htmlFor={`${item.id}-certificate`}>
+            <Input
+              id={`${item.id}-certificate`}
+              value={item.certificate}
+              maxLength={LIMITS.languageCertificate}
+              placeholder="IELTS 7.0"
+              onChange={(event) => update(item.id, { certificate: event.target.value })}
+            />
+          </Field>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="text-destructive hover:text-destructive"
+            aria-label={`Xóa ngoại ngữ ${item.language || index + 1}`}
+            onClick={() => onChange(items.filter((other) => other.id !== item.id))}
+          >
+            <Trash2Icon />
+          </Button>
+        </div>
+      ))}
+
+      <Button
+        variant="outline"
+        onClick={() => onChange([...items, createListItem('languages')])}
+        disabled={items.length >= LIMITS.items.languages}
+      >
+        <PlusIcon /> Thêm ngoại ngữ
+      </Button>
+    </section>
   );
 }
