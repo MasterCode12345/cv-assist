@@ -44,14 +44,15 @@ npm run dev        # build schema, rồi chạy song song: schema (watch), api, 
 ```bash
 npm run cv-ai:check    # gọi thử 1 request rất nhỏ cho mỗi model (fast, main): key và tên model dùng được không
 npm run cv-ai:probe -- --models=gemini-3.8-flash,gemini-3.5-flash-lite   # đo nhiều model, mỗi model 1 lần
-npm run smoke:cv-ai    # đủ 8 bước: skills, fix, professional, shorten, translate, draft, summary, rewrite
+npm run smoke:cv-ai    # đủ 9 bước: skills, fix, professional, shorten, translate, draft, summary, rewrite, review
 npm run smoke:cv-ai -- --only=draft,summary,rewrite   # chỉ chạy vài bước để tiết kiệm lượt
 ```
 
 - **Cần:** đã điền key vào `.env`, đã chạy `npm run db:up` và `npm run db:migrate`.
 - **Smoke test chỉ dùng dữ liệu giả** viết sẵn trong `apps/api/src/scripts/smoke-cv-ai.ts`. Nó in văn bản trước/sau để đánh giá chất lượng tiếng Việt, kèm model, số token và thời gian xử lý đọc từ `cv_ai_requests`.
-- **Chi phí:** chạy đủ 8 bước tốn khoảng 8 lượt gọi model (bước skills gọi 2 lần nhưng lần 2 lấy từ cache) và dùng một `x-user-id` mới. Key miễn phí chỉ có khoảng 20 lượt/ngày cho mỗi model, nên dùng `--only=`.
+- **Chi phí:** chạy đủ 9 bước tốn khoảng 9 lượt gọi model (bước skills gọi 2 lần nhưng lần 2 lấy từ cache) và dùng một `x-user-id` mới. Key miễn phí chỉ có khoảng 20 lượt/ngày cho mỗi model, nên dùng `--only=`.
 - **Bước rewrite** kiểm tra luôn: mọi con số trong gạch đầu dòng phải có trong mô tả gốc.
+- **Bước review** (`--only=review`) gửi một CV giả nhiều điểm yếu và kiểm: 3–5 góp ý, mỗi góp ý trỏ đúng một ô có trong CV (không phải ô thông tin cá nhân), không có số ngoài CV, lời góp ý tiếng Việt, câu ví dụ đúng ngôn ngữ CV, không chấm điểm, không nhận xét thông tin cá nhân.
 - **Key bản miễn phí:** giới hạn số lượt mỗi phút rất thấp, nên có thể gặp `AI_BUSY` (503). Đợi một phút rồi chạy lại.
 
 ### Đo độ chính xác bóc tách CV (eval)
@@ -76,7 +77,7 @@ CV_AI_PROVIDER=mock CV_AI_MODEL=mock-main CV_AI_MODEL_FAST=mock-fast npm run dev
 ```
 
 - Mọi nút AI trả nội dung mẫu cố định; `/summary` vẫn stream từng đoạn để thấy chữ hiện dần.
-- Model giả cố tình mắc vài lỗi để thấy các lớp chặn bằng code hoạt động: bịa con số 30% (thành `[X%]`), tự thêm "Cử nhân…" vào một phương án mục tiêu (bị bỏ), ghi "Kỹ năng giải quyết vấn đề" (thành "Giải quyết vấn đề").
+- Model giả cố tình mắc vài lỗi để thấy các lớp chặn bằng code hoạt động: bịa con số 30% (thành `[X%]`), tự thêm "Cử nhân…" vào một phương án mục tiêu (bị bỏ), ghi "Kỹ năng giải quyết vấn đề" (thành "Giải quyết vấn đề"). "Nhận góp ý từ AI" trả 5 góp ý, trong đó một câu ví dụ bịa "25%" (thành `[X%]`), một góp ý trỏ vào email và một trỏ vào kinh nghiệm không có (cả hai bị bỏ, còn 3).
 - "Up CV có sẵn" với model giả luôn trả nội dung của `fixtures/cv-samples/vi-2cot-marketing.pdf`, cố ý kèm ba lỗi a, b, c (địa chỉ "Sanitizer and gmail.com", ký tự icon "▯", câu bị ngắt dòng) để thấy phần xử lý bằng code. Tải đúng file đó thì họ tên, email, SĐT khớp; tải file khác thì các trường này bị đánh dấu "chưa chắc".
 - Không dùng được khi `NODE_ENV=production`.
 
@@ -90,11 +91,15 @@ npm run e2e
 ```
 
 - `e2e/editor-flow.mjs` mở Chrome headless và điều khiển qua Chrome DevTools Protocol (không cần cài thêm thư viện). Kịch bản đi trọn luồng:
+  - CV trống (`/tao-cv/soan/demo`): không có huy hiệu điểm, panel Kiểm tra CV gợi ý 3–5 việc nên làm trước; điền họ tên → hiện điểm, mục chưa có gì để kiểm nằm ở "Chưa kiểm";
   - "Tiếp tục với AI" → chọn gợi ý (kể cả chứng chỉ ngoại ngữ) → Cải thiện / Dùng / Hoàn tác (cả nút trên thanh "Đã dùng gợi ý") → mục tiêu dạng stream → gạch đầu dòng → chip kỹ năng → Ngoại ngữ;
   - placeholder `[…]` được tô trong ô nhập và bản xem trước (không in ra PDF); "Xuất PDF" hỏi lại và nhảy tới đúng ô;
   - "Up CV có sẵn" trong trình soạn bằng fixture thật: báo lỗi `.doc` và file > 5 MB, dòng đồng ý, màn xem lại không ghi vào CV, Hủy, Ghi đè rồi Hoàn tác;
   - lưu nháp → tải lại → cảnh báo rời trang;
-  - bố cục ở 1000px và 390px; ở 390px còn tải ảnh chụp CV từ `/tao-cv` để tạo bản nháp mới.
+  - Kiểm tra CV (1280px): điểm trên thanh công cụ và trong panel, thẻ nhiều chỗ chỉ hiện 2 chỗ kèm "Xem thêm N chỗ", bấm việc cần sửa → tới đúng ô, gõ email → điểm tăng ngay; "Nhận góp ý từ AI" → 3 góp ý, số bịa thành `[X%]`, "Tới ô này" chọn sẵn đúng dòng, nhắc khi CV đã đổi;
+  - đổi ngôn ngữ CV sang English → tiêu đề bản xem trước tiếng Anh, ngoại ngữ hiện "English – Intermediate", mục "đúng ngôn ngữ CV" không đạt → Hoàn tác;
+  - bản in mẫu 2 cột: khối nền cột bên lặp ở mọi trang;
+  - bố cục ở 1000px và 390px (có panel Kiểm tra CV trong tab Xem trước); ở 390px còn tải ảnh chụp CV từ `/tao-cv` để tạo bản nháp mới.
 - In ✔/✘ từng bước; ảnh chụp lưu ở `e2e/output/` (không commit). Thoát với mã 1 nếu có bước không đạt, có lỗi console, hoặc có **cảnh báo** console (Chrome chạy với lớp trợ năng để bắt được cảnh báo kiểu "Blocked aria-hidden…").
 - Bước kiểm cảnh báo key miễn phí chỉ chạy khi dev server bật `CV_AI_FREE_TIER=true`.
 - Cần Chrome hoặc Chromium. Biến tùy chọn: `CHROME_PATH`, `E2E_BASE_URL` (mặc định `http://localhost:$WEB_PORT`), `E2E_OUTPUT`.

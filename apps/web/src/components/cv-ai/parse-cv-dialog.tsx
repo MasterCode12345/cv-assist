@@ -14,6 +14,9 @@ import {
   defaultParseChoices,
   fieldPathToParseSection,
   formatDateRange,
+  languageDisplayName,
+  formatPartialDate,
+  formatPhone,
   getAtPath,
   parseSectionHasData,
   type Cv,
@@ -80,6 +83,16 @@ const BASIC_ROWS: ReadonlyArray<{ path: string; label: string }> = [
   { path: 'location.city', label: 'Tỉnh/Thành phố' },
   { path: 'url', label: 'Website' },
 ];
+
+/**
+ * Cách hiển thị ở màn xem lại (chỉ hiển thị, dữ liệu lưu giữ nguyên): ngày sinh dd/mm/yyyy,
+ * SĐT nhóm số như bản xem trước CV.
+ */
+function displayValue(path: string, value: string, language: Language): string {
+  if (path === 'basics.dateOfBirth') return formatPartialDate(value, 'vi');
+  if (path === 'basics.phone') return formatPhone(value, language);
+  return value;
+}
 
 /** Nhãn trường con của một phần tử danh sách (hiện cạnh lý do "chưa chắc"). */
 const ITEM_FIELD_LABELS: Record<string, string> = {
@@ -718,11 +731,13 @@ function SectionCard({
 /** Ô "chưa chắc": tô vàng kèm lý do; giá trị bị giữ lại thì có ô "Vẫn dùng". */
 function Flagged({
   flag,
+  language,
   accepted,
   onAccept,
   children,
 }: {
   flag: UncertainField;
+  language: Language;
   accepted: boolean;
   onAccept?: ((field: UncertainField, on: boolean) => void) | undefined;
   children: ReactNode;
@@ -741,11 +756,11 @@ function Flagged({
             className="mt-0.5 bg-white"
             checked={accepted}
             onCheckedChange={(checked) => onAccept?.(flag, checked === true)}
-            aria-label={`Vẫn dùng: ${flag.value}`}
+            aria-label={`Vẫn dùng: ${displayValue(flag.field, flag.value, language)}`}
           />
           <span className="min-w-0">
             <span className={cn('break-words', !accepted && 'text-muted-foreground line-through')}>
-              {flag.value}
+              {displayValue(flag.field, flag.value, language)}
             </span>
             <span className="block text-xs font-medium text-amber-900">Vẫn dùng</span>
           </span>
@@ -775,7 +790,12 @@ function SectionContent({
     const flag = uncertain?.get(path);
     if (!flag) return content;
     return (
-      <Flagged flag={flag} accepted={accepted?.has(path) ?? false} onAccept={onAccept}>
+      <Flagged
+        flag={flag}
+        language={language}
+        accepted={accepted?.has(path) ?? false}
+        onAccept={onAccept}
+      >
         {content}
       </Flagged>
     );
@@ -795,7 +815,11 @@ function SectionContent({
             <dd className="break-words">
               {flagged(
                 `basics.${row.path}`,
-                String(getAtPath(cv.basics, row.path) ?? '') || <Empty />,
+                displayValue(
+                  `basics.${row.path}`,
+                  String(getAtPath(cv.basics, row.path) ?? ''),
+                  language,
+                ) || <Empty />,
               )}
             </dd>
           </div>
@@ -885,7 +909,7 @@ function listLines(
       }));
     case 'languages':
       return cv.languages.map((l) => ({
-        title: l.language || '(chưa có tên)',
+        title: languageDisplayName(l.language, language) || '(chưa có tên)',
         detail: join(l.fluency ? FLUENCY_LABELS.vi[l.fluency] : '', l.certificate),
       }));
     case 'certificates':

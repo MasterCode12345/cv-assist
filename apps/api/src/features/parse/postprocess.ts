@@ -154,6 +154,25 @@ export interface Contact {
  * phải có dấu hiệu của địa chỉ (số nhà, từ khóa đường/phường/quận…, tên tỉnh thành) và
  * (khi có lớp chữ) phải có trong file.
  */
+/** Tên tỉnh/thành bỏ tiền tố, hậu tố ("TP. Hồ Chí Minh", "Ho Chi Minh City" → "ho chi minh"). */
+const cityCore = (value: string) =>
+  foldWords(value)
+    .replace(/^(?:thanh pho|tp|tinh)\s+/, '')
+    .replace(/\s+(?:city|province)$/, '')
+    .trim();
+
+/**
+ * Model hay chép tỉnh/thành vào cả ô Địa chỉ lẫn ô Tỉnh/Thành phố, nên bản xem trước hiện hai lần
+ * ("…, Quận 1, Ho Chi Minh City · Ho Chi Minh City"). Ô Tỉnh/Thành phố đã có giá trị thì bỏ phần
+ * cuối địa chỉ trùng với nó (không phân biệt dấu, tiền tố "TP."/hậu tố "City").
+ */
+export function stripTrailingCity(address: string, city: string): string {
+  const core = cityCore(city);
+  const parts = address.split(',');
+  if (!core || parts.length < 2 || cityCore(parts.at(-1)!) !== core) return address;
+  return parts.slice(0, -1).join(',').trim();
+}
+
 export function addressProblem(address: string, contact: Contact, layer: TextLayer): string | null {
   const folded = foldWords(address);
   if (address.includes('@')) return 'Có ký tự của email';
@@ -388,6 +407,7 @@ export function buildParsedCv(output: ParsedCvLlm, info: ParsedDocumentInfo): Po
     withhold('basics.location.city', basics.location.city, 'Có ký tự của email hoặc tên miền');
     basics.location.city = '';
   }
+  basics.location.address = stripTrailingCity(basics.location.address, basics.location.city);
 
   if (clean(b.dateOfBirth)) {
     const dob = parseBirthDate(clean(b.dateOfBirth));

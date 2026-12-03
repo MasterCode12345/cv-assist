@@ -2,16 +2,19 @@
 
 import {
   EDITOR_TABS,
+  LANGUAGES,
   LANGUAGE_LABELS,
   TEMPLATE_OPTIONS,
   applyDraftSelection,
   createListItem,
   fieldPathToSection,
   findPlaceholders,
+  reviewCv,
   type Basics,
   type Cv,
   type DraftSelection,
   type EditorTabId,
+  type Language,
   type PlaceholderHit,
   type SkillCategory,
   type Template,
@@ -19,6 +22,7 @@ import {
 import { SAMPLE_CV_EN, SAMPLE_CV_VI } from '@cv-assist/cv-schema/samples';
 import {
   ChevronRightIcon,
+  ClipboardCheckIcon,
   FileDownIcon,
   FileUpIcon,
   FlaskConicalIcon,
@@ -29,14 +33,22 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
 import { toast } from 'sonner';
 import { CvAiProvider, useCvAi } from '@/components/cv-ai/ai-context';
+import { CvReviewPanel, scoreTone, useAiReview } from '@/components/cv-ai/cv-review-panel';
 import { DraftSuggestions } from '@/components/cv-ai/draft-suggestions';
 import { ParseCvDialog } from '@/components/cv-ai/parse-cv-dialog';
 import { CvPreview } from '@/components/preview/cv-preview';
 import { ScaledPreview } from '@/components/preview/scaled-preview';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -58,6 +70,7 @@ import { yearsLabel } from '@/data/orientation';
 import { createDraft, updateDraft } from '@/lib/drafts-client';
 import { cn } from '@/lib/utils';
 import { EditorCvContext } from './editor-context';
+import { focusLocatedField, locateField } from './jump-to-field';
 import { PlaceholderCheckDialog } from './placeholder-check-dialog';
 import {
   ActivitiesForm,
@@ -83,6 +96,12 @@ const TAB_INTRO: Record<Exclude<EditorTabId, 'preview'>, string> = {
 };
 
 const LEAVE_MESSAGE = 'Bạn có thay đổi chưa lưu. Rời trang và bỏ các thay đổi này?';
+
+const SCORE_BADGE = {
+  good: 'bg-emerald-100 text-emerald-800',
+  fair: 'bg-amber-100 text-amber-900',
+  poor: 'bg-red-100 text-red-800',
+} as const;
 
 function hasContent(cv: Cv): boolean {
   const { basics } = cv;
@@ -137,12 +156,19 @@ function EditorInner({
   const [showSuggestions, setShowSuggestions] = useState(suggest);
   const [parseOpen, setParseOpen] = useState(false);
   const [placeholderHits, setPlaceholderHits] = useState<PlaceholderHit[] | null>(null);
+  /** Panel "Kiểm tra CV": ở khung bên phải (màn rộng) hoặc trong tab Xem trước. */
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   const tabsListRef = useRef<HTMLDivElement>(null);
   const tabsFade = useScrollFade(tabsListRef);
 
   const json = useMemo(() => JSON.stringify(cv), [cv]);
   const dirty = json !== savedJson;
+
+  // Kiểm tra CV bằng code: chạy lại khi gõ (trễ một nhịp để không làm chậm ô đang gõ)
+  const deferredCv = useDeferredValue(cv);
+  const review = useMemo(() => reviewCv(deferredCv), [deferredCv]);
+  const aiReview = useAiReview(cv, json);
 
   const patch = useCallback((changes: Partial<Cv>) => setCv((c) => ({ ...c, ...changes })), []);
   const patchBasics = useCallback(
@@ -276,32 +302,47 @@ function EditorInner({
     else window.print();
   }
 
-  /** Tới đúng tab và ô chứa placeholder, chọn sẵn placeholder để người dùng gõ đè. */
-  function jumpToPlaceholder(hit: PlaceholderHit) {
-    const section = fieldPathToSection(hit.field);
-    changeTab(section);
+  /**
+   * Tới đúng tab và ô theo đường dẫn trường ("work.0.highlights.2"), làm sáng ô đó; `select`:
+   * đoạn chữ chọn sẵn để người dùng gõ đè (placeholder).
+   */
+  function jumpToField(path: string, options: { select?: string } = {}) {
+    changeTab(fieldPathToSection(path));
     // Đợi tab mới hiện ra (2 khung hình) rồi mới tìm ô
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         const panel = document.querySelector<HTMLElement>('[role="tabpanel"][data-state="active"]');
-        if (!panel) return;
-        const index = hit.field.split('.')[1] ?? '';
-        const scope =
-          (/^\d+$/.test(index) &&
-            panel.querySelector<HTMLElement>(`[data-list-item="${index}"]`)) ||
-          panel;
-        const field = [
-          ...scope.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'),
-        ].find((el) => el.value.includes(hit.placeholder));
-        if (!field) {
-          scope.scrollIntoView({ block: 'start', behavior: 'smooth' });
-          return;
-        }
-        field.scrollIntoView({ block: 'center' });
-        field.focus({ preventScroll: true });
-        const start = field.value.indexOf(hit.placeholder);
-        field.setSelectionRange(start, start + hit.placeholder.length);
+        if (panel) focusLocatedField(locateField(panel, path), options);
       }),
+    );
+  }
+
+  function jumpToPlaceholder(hit: PlaceholderHit) {
+    jumpToField(hit.field, { select: hit.placeholder });
+  }
+
+  /** Màn rộng: panel ở khung bên phải. Màn hẹp (hoặc đang ở tab Xem trước): trong tab Xem trước. */
+  function openReview() {
+    setReviewOpen(true);
+    if (tab === 'preview' || !window.matchMedia('(min-width: 1024px)').matches) {
+      changeTab('preview');
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() =>
+          document
+            .querySelector('[data-review-inline]')
+            ?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
+        ),
+      );
+    }
+  }
+
+  function changeLanguage(language: Language) {
+    if (language === cv.language) return;
+    const previous = cv.language;
+    patch({ language });
+    toast.success(
+      `Đã đổi ngôn ngữ CV sang ${LANGUAGE_LABELS[language]}. Tiêu đề các mục đổi theo; nội dung bạn đã viết không tự dịch (dùng “Cải thiện → Dịch” ở từng ô nếu cần).`,
+      { action: { label: 'Hoàn tác', onClick: () => patch({ language: previous }) } },
     );
   }
 
@@ -369,9 +410,21 @@ function EditorInner({
                 </SelectContent>
               </Select>
 
-              <Badge variant="outline" className="h-8 px-3">
-                CV: {LANGUAGE_LABELS[cv.language]}
-              </Badge>
+              <Select
+                value={cv.language}
+                onValueChange={(value) => changeLanguage(value as Language)}
+              >
+                <SelectTrigger className="w-auto" aria-label="Ngôn ngữ CV">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {LANGUAGES.map((language) => (
+                    <SelectItem key={language} value={language}>
+                      CV: {LANGUAGE_LABELS[language]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
               {/* modal={false}: không gắn aria-hidden lên phần còn lại của trang khi mở menu */}
               <DropdownMenu modal={false}>
@@ -402,6 +455,22 @@ function EditorInner({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+
+              <Button variant="outline" onClick={openReview} data-review-open>
+                <ClipboardCheckIcon /> Kiểm tra CV
+                {/* CV gần như trống: chưa hiện điểm (tránh huy hiệu đỏ ngay khi mới mở) */}
+                {review.ready && (
+                  <span
+                    className={cn(
+                      'rounded-full px-1.5 text-xs font-semibold tabular-nums',
+                      SCORE_BADGE[scoreTone(review.score)],
+                    )}
+                    aria-label={`${review.score} điểm`}
+                  >
+                    {review.score}
+                  </span>
+                )}
+              </Button>
 
               <Button
                 variant="outline"
@@ -558,22 +627,80 @@ function EditorInner({
               ))}
 
               <TabsContent value="preview" className="mt-4">
-                <div className="mx-auto max-w-[820px] space-y-3">
-                  <p className="text-sm text-muted-foreground">
-                    Bản xem trước khổ A4. Bấm “Xuất PDF” rồi chọn “Lưu thành PDF” trong hộp thoại
-                    in.
-                  </p>
-                  <ScaledPreview cv={cv} />
+                <div
+                  className={cn(
+                    'mx-auto',
+                    reviewOpen
+                      ? 'grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-6'
+                      : 'max-w-[820px]',
+                  )}
+                >
+                  {reviewOpen && (
+                    <div
+                      data-review-inline
+                      className="min-w-0 scroll-mt-20 lg:sticky lg:top-4 lg:order-2 lg:max-h-[calc(100dvh-2rem)] lg:overflow-auto"
+                    >
+                      <CvReviewPanel
+                        review={review}
+                        ai={aiReview}
+                        onJump={(field) => jumpToField(field)}
+                        onClose={() => setReviewOpen(false)}
+                      />
+                    </div>
+                  )}
+                  <div className="min-w-0 space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="mr-auto text-sm text-muted-foreground">
+                        Bản xem trước khổ A4. Bấm “Xuất PDF” rồi chọn “Lưu thành PDF” trong hộp
+                        thoại in.
+                      </p>
+                      {!reviewOpen && (
+                        <Button variant="outline" size="sm" onClick={() => setReviewOpen(true)}>
+                          <ClipboardCheckIcon /> Kiểm tra CV
+                          {review.ready && ` (${review.score}/100)`}
+                        </Button>
+                      )}
+                    </div>
+                    <ScaledPreview cv={cv} />
+                  </div>
                 </div>
               </TabsContent>
             </Tabs>
           </div>
 
           {!onPreviewTab && (
-            <aside className="hidden lg:block" aria-label="Xem trước trực tiếp">
+            <aside
+              className="hidden lg:block"
+              aria-label={reviewOpen ? 'Kiểm tra CV' : 'Xem trước trực tiếp'}
+            >
               <div className="sticky top-20 max-h-[calc(100dvh-6rem)] space-y-2 overflow-auto pb-4">
-                <p className="text-sm font-medium">Xem trước trực tiếp</p>
-                <ScaledPreview cv={cv} />
+                <div className="flex items-center gap-1 rounded-lg bg-muted p-1 text-sm">
+                  <button
+                    type="button"
+                    aria-pressed={!reviewOpen}
+                    onClick={() => setReviewOpen(false)}
+                    className="flex-1 rounded-md px-3 py-1 font-medium text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+                  >
+                    Xem trước trực tiếp
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={reviewOpen}
+                    onClick={() => setReviewOpen(true)}
+                    className="flex-1 rounded-md px-3 py-1 font-medium text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+                  >
+                    Kiểm tra CV{review.ready && ` (${review.score})`}
+                  </button>
+                </div>
+                {reviewOpen ? (
+                  <CvReviewPanel
+                    review={review}
+                    ai={aiReview}
+                    onJump={(field) => jumpToField(field)}
+                  />
+                ) : (
+                  <ScaledPreview cv={cv} />
+                )}
               </div>
             </aside>
           )}

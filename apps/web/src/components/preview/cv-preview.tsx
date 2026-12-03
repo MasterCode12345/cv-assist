@@ -5,9 +5,11 @@ import {
   SECTION_LABELS,
   SKILL_CATEGORIES,
   SKILL_CATEGORY_LABELS,
+  formatAddress,
   formatDateRange,
   formatPartialDate,
   formatPhone,
+  languageDisplayName,
   splitPlaceholders,
   type Cv,
   type Language,
@@ -130,7 +132,8 @@ export function CvPreview({
       <article
         lang={cv.language}
         className={cn(
-          'cv-page mx-auto min-h-[297mm] w-[210mm] bg-white text-[13px] leading-relaxed text-neutral-800',
+          // print:bg-transparent: để nền cột bên (PrintColumn) hiện được ở mọi trang khi in
+          'cv-page mx-auto min-h-[297mm] w-[210mm] bg-white text-[13px] leading-relaxed text-neutral-800 print:bg-transparent',
           className,
         )}
       >
@@ -145,10 +148,29 @@ export function CvPreview({
 
 // --- Bố cục theo mẫu ------------------------------------------------------------------------
 
+/**
+ * Nền/viền cột bên khi IN: khối position:fixed được Chrome vẽ lại ở MỌI trang in, nên cột bên kéo
+ * dài hết trang 2, 3… (nền của chính cột chỉ dài bằng nội dung). Nằm dưới nội dung (z-index -1);
+ * phần đầu trang có nền riêng (band) che lên. Không hiện trên màn hình.
+ */
+function PrintColumn({ className }: { className: string }) {
+  return (
+    <div
+      aria-hidden
+      data-print-column
+      className={cn('pointer-events-none fixed inset-y-0 -z-10 hidden print:block', className)}
+    />
+  );
+}
+
+/** Mỗi trang in đều có lề trên/dưới (khi nội dung tràn sang trang sau). */
+const PRINT_FRAGMENT = 'print:[box-decoration-break:clone]';
+
 function SidebarLayout({ ctx }: { ctx: Ctx }) {
   return (
     <div className="grid min-h-[297mm] grid-cols-[34%_1fr]">
-      <aside className="space-y-6 bg-brand-soft p-7">
+      <PrintColumn className="left-0 w-[34%] bg-brand-soft" />
+      <aside className={cn('space-y-6 bg-brand-soft p-7', PRINT_FRAGMENT)}>
         <Photo ctx={ctx} className="mx-auto size-32 rounded-full" />
         <section className="space-y-2">
           <Heading ctx={ctx}>{CV_LABELS[ctx.language].contact}</Heading>
@@ -156,7 +178,7 @@ function SidebarLayout({ ctx }: { ctx: Ctx }) {
         </section>
         <Sections ctx={ctx} keys={ctx.layout.sidebar} compact />
       </aside>
-      <main className="space-y-6 p-8">
+      <main className={cn('space-y-6 p-8', PRINT_FRAGMENT)}>
         <Identity ctx={ctx} />
         <Sections ctx={ctx} keys={ctx.layout.main} />
       </main>
@@ -174,11 +196,18 @@ function BandLayout({ ctx }: { ctx: Ctx }) {
           <ContactList ctx={ctx} variant="inline" inverted />
         </div>
       </header>
+      <PrintColumn className="right-0 w-[35%] border-l border-brand/20" />
       <div className="grid grid-cols-[1fr_35%]">
-        <main className="space-y-6 p-8">
+        <main className={cn('space-y-6 p-8', PRINT_FRAGMENT)}>
           <Sections ctx={ctx} keys={ctx.layout.main} />
         </main>
-        <aside className="space-y-6 border-l border-brand/20 p-7">
+        <aside
+          className={cn(
+            // khi in, viền do PrintColumn vẽ (kéo hết mọi trang)
+            'space-y-6 border-l border-brand/20 p-7 print:border-l-transparent',
+            PRINT_FRAGMENT,
+          )}
+        >
           <Sections ctx={ctx} keys={ctx.layout.sidebar} compact />
         </aside>
       </div>
@@ -188,7 +217,7 @@ function BandLayout({ ctx }: { ctx: Ctx }) {
 
 function ClassicLayout({ ctx }: { ctx: Ctx }) {
   return (
-    <div className="space-y-6 p-10">
+    <div className={cn('space-y-6 p-10', PRINT_FRAGMENT)}>
       <header className="flex items-start justify-between gap-6 border-b border-neutral-200 pb-5">
         <div className="min-w-0 space-y-2">
           <Identity ctx={ctx} />
@@ -203,7 +232,7 @@ function ClassicLayout({ ctx }: { ctx: Ctx }) {
 
 function PlainLayout({ ctx }: { ctx: Ctx }) {
   return (
-    <div className="space-y-5 p-10 text-neutral-900">
+    <div className={cn('space-y-5 p-10 text-neutral-900', PRINT_FRAGMENT)}>
       <header className="space-y-1 text-center">
         <Identity ctx={ctx} centered />
         <ContactList ctx={ctx} variant="plain" />
@@ -284,7 +313,7 @@ interface ContactItem {
 function contactItems({ cv, language }: Ctx): ContactItem[] {
   const labels = CV_LABELS[language];
   const { basics } = cv;
-  const address = [basics.location.address, basics.location.city].filter(Boolean).join(', ');
+  const address = formatAddress(basics.location);
   const items: Array<ContactItem | null> = [
     basics.email
       ? { key: 'email', icon: MailIcon, label: labels.email, value: basics.email }
@@ -575,7 +604,7 @@ function renderSection(key: SectionKey, ctx: Ctx, compact: boolean): ReactNode {
           {items.map((l) => (
             <li key={l.id} className="break-inside-avoid">
               <span className="font-medium">
-                <T>{l.language}</T>
+                <T>{languageDisplayName(l.language, language)}</T>
               </span>
               {l.fluency && <span> – {FLUENCY_LABELS[language][l.fluency]}</span>}
               {l.certificate.trim() && (

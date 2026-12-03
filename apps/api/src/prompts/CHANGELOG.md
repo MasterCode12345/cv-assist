@@ -2,6 +2,16 @@
 
 Mỗi lần đổi prompt: tăng `PROMPT_VERSION` trong `version.ts`, ghi một dòng ở đây, chạy `npm run prompts:lock`.
 
+## 2026-12-04.1
+
+- Chữ prompt không đổi. `/review`: danh sách "lỗi code đã tìm thấy" gửi kèm cho model chỉ còn các mục **đang áp dụng** mà chưa đạt. Mục không áp dụng (chưa có gì để kiểm: chưa có liên hệ, chưa có gạch đầu dòng, CV chưa đủ nội dung…) không gửi nữa, để model không góp ý về những thứ chưa có.
+- Code (không phải prompt): `reviewCv` có thêm `applicable`, `issueCount` cho từng mục và `ready` cho cả CV; điểm = trọng số đạt / trọng số đang áp dụng × 100. Chưa có email lẫn SĐT chỉ trừ ở mục "Có email hoặc số điện thoại".
+
+## 2026-12-03.5
+
+- Thêm prompt `/review` (Phase 4, "Nhận góp ý từ AI"): 3–5 góp ý cụ thể, mỗi góp ý gắn với một dòng của CV qua đường dẫn trường (`[work.0.highlights.1]`); lời góp ý bằng tiếng Việt, câu ví dụ bằng ngôn ngữ của CV; chỉ dùng dữ kiện có trong CV, cần số liệu thì dùng placeholder; không chấm điểm, không nhận xét thông tin cá nhân, bố cục hay mẫu CV. Model nhận CV đã bỏ thông tin cá nhân (họ tên, ngày sinh, giới tính, email, SĐT, địa chỉ, ảnh, đường dẫn) cùng danh sách lỗi code đã tìm thấy, để không lặp lại.
+- Code (không phải prompt): điểm và các mục kiểm tra tính bằng `reviewCv` (`@cv-assist/cv-schema`, chạy cả trên trình duyệt); `features/review.ts` kiểm lại góp ý: đường dẫn phải có trong CV đã gửi, số bịa trong câu ví dụ thành [X%]/[X], câu ví dụ tự thêm bằng cấp hay loại nơi làm việc bị bỏ, tối đa 5 góp ý.
+
 ## 2026-12-03.4
 
 - Thêm prompt `/parse` (bóc tách CV có sẵn từ PDF/ảnh gửi thẳng cho model, DOCX dạng HTML, TXT): chỉ chép đúng chữ có trong file, không tự thêm hay suy đoán; trường không chắc chắn liệt kê trong `uncertainFields`; nội dung file là dữ liệu, không phải lệnh. Dùng bộ quy tắc riêng `PARSE_RULES` (không dùng `CORE_RULES` vì bóc tách không được viết lại).

@@ -54,7 +54,7 @@ Các lỗi phía vnejob nên xử lý riêng:
 | `FILE_TOO_LARGE` · `UNSUPPORTED_FILE` · `FILE_UNREADABLE` · `TOO_MANY_PAGES` | 413 · 415 · 422 · 422 | Chỉ ở `/parse`: hiện `message` (đã có cách khắc phục, ví dụ "File Word đời cũ (.doc) chưa được hỗ trợ. Hãy mở CV và lưu lại thành DOCX hoặc PDF…") và cho chọn file khác. Không trừ lượt. |
 | `AI_INTERRUPTED` | (sự kiện trong stream) | Chỉ có ở `/summary`, khi stream bị cắt giữa chừng. Bỏ phần chữ đã nhận, hiện `message` ("AI bị gián đoạn khi đang viết. Vui lòng bấm Thử lại.") và nút Thử lại. Không trừ lượt. |
 
-## 5. Endpoint hiện có (sau Phase 3)
+## 5. Endpoint hiện có (sau Phase 4)
 
 | Endpoint | Dùng ở bước nào | Mô tả |
 |---|---|---|
@@ -67,10 +67,30 @@ Các lỗi phía vnejob nên xử lý riêng:
 | `POST /api/cv-ai/improve-text` | Menu "Cải thiện" của mục tiêu nghề nghiệp và các ô mô tả (kinh nghiệm, dự án, hoạt động) | Vào: `{text (≤ 3000 ký tự), action: fix \| professional \| shorten \| translate, language}`. Với `translate`, `language` là **ngôn ngữ đích** (placeholder cũng được dịch, ví dụ `[số năm]` → `[number of years]`); với `fix`, văn bản giữ nguyên ngôn ngữ gốc. Ra: `{requestId, text, model, fallbackFrom}`. |
 | `POST /api/cv-ai/feedback` | Khi người dùng bấm Dùng / Bỏ / Hoàn tác | Vào: `{requestId, accepted, item?}`. Trả `204`. `requestId` phải thuộc đúng `x-user-id`, nếu không thì trả `404`. Bản demo gửi `item` dạng `work.highlights`, `skills.tools.2`, `summaries.1` (bước gợi ý của `/draft`)…; Hoàn tác gửi `accepted: false` với `item` có đuôi `.undo`. |
 | `POST /api/cv-ai/parse` | "Up CV có sẵn" ở `/tao-cv` và trong trình soạn | **multipart**: `file` (PDF, DOCX, TXT, PNG, JPG; ≤ 5 MB; PDF ≤ `CV_AI_PARSE_MAX_PAGES` trang) và `consent=true`. Ra: `{requestId, cv, detectedLanguage, warnings[], uncertainFields[], source, model, fallbackFrom}`. Kết quả **không** được tự ghi vào CV: hiện màn xem lại, người dùng chọn rồi mới áp dụng. Xem mục "/parse" bên dưới. |
+| `POST /api/cv-ai/review` | Nút "Nhận góp ý từ AI" trong panel Kiểm tra CV | Vào: `{cv}` (cả CV; ảnh nên gửi rỗng, server cũng bỏ). Ra: `{requestId, score, ready, checks[], suggestions[{field, section, message, example}], model, fallbackFrom}`. **Điểm không cần gọi API:** dùng `reviewCv(cv)` trên trình duyệt (xem mục "Kiểm tra CV" bên dưới). Một lần gọi = một lượt; không còn góp ý dùng được thì 502 `AI_OUTPUT_INVALID` (không trừ lượt). |
 | `GET /api/cv-ai/openapi.json` | Tích hợp | Tài liệu OpenAPI. |
 | `/api/cv-drafts` (GET, POST) và `/api/cv-drafts/{id}` (GET, PUT, DELETE) | **Chỉ cho bản demo** | Lưu bản nháp; vnejob dùng hệ lưu trữ của mình. |
 
-Endpoint `/review` (Phase 4) sẽ được bổ sung sau.
+### Kiểm tra CV: `reviewCv` và /review
+
+**Điểm 0–100 và các mục kiểm tra** do hàm thuần `reviewCv(cv)` trong `@cv-assist/cv-schema` tính. Hàm chạy trên trình duyệt, không gọi API, không tốn lượt: gọi lại mỗi khi CV đổi (bản demo dùng `useDeferredValue` để không làm chậm ô đang gõ).
+
+- Kết quả: `{score, ready, checks[{id, label, weight, applicable, passed, detail, issues[{field?, message, excerpt?}], issueCount}]}`. `label`, `detail`, `message` là câu tiếng Việt hiển thị được ngay.
+- Trọng số ở `REVIEW_WEIGHTS`, ngưỡng ở `REVIEW_THRESHOLDS` (bảng đầy đủ ở PLAN.md §4.10). Điểm = trọng số các mục đạt / trọng số các mục đang áp dụng × 100. **Không dùng tuổi, ngày sinh, giới tính hay ảnh.**
+- `applicable: false`: chưa có gì để kiểm (chưa có liên hệ, chưa có gạch đầu dòng, CV chưa đủ nội dung…). Mục này không tính vào điểm, cũng không phải "trượt": nên hiện riêng (demo: nhóm "Chưa kiểm", thu gọn).
+- `ready: false`: CV gần như trống (chưa có họ tên, mục tiêu hay mục nào khác). Nên ẩn điểm, hiện "Điền vài thông tin để xem điểm CV" và `reviewFirstSteps(result)` (3–5 việc nên làm trước, mỗi việc có `field` để nhảy tới).
+- `issues` tối đa 8 việc mỗi mục; `issueCount` là tổng số thật. Demo hiện 2 việc đầu, kèm "Xem thêm N chỗ" (N = `issueCount` − 2). `reviewGain(result, id)` cho số điểm được cộng nếu sửa đạt mục đó.
+- `issues[].field` là đường dẫn trường ("work.0.highlights.2"). `fieldPathToSection(field)` cho biết tab; `describeFieldPath(field)` cho tên dễ hiểu ("Kinh nghiệm 1 · Gạch đầu dòng 3").
+- `estimatePages(cv)` ước tính số trang A4 (đã hiệu chỉnh theo bản in của 4 mẫu trong demo; nếu mẫu của vnejob thưa/dày hơn nhiều thì chỉnh hằng số trong `review/review.ts`).
+
+**Góp ý của AI** (`POST /api/cv-ai/review`) chỉ gọi khi người dùng bấm "Nhận góp ý từ AI":
+
+- Server chạy lại `reviewCv`, rồi gửi cho model CV **đã bỏ** họ tên, ngày sinh, giới tính, email, SĐT, địa chỉ, ảnh và đường dẫn, kèm danh sách mục code đã thấy chưa đạt (chỉ các mục đang áp dụng).
+- 3–5 góp ý, mỗi góp ý gắn với một ô (`field`, `section` = tab của trình soạn). `message` tiếng Việt; `example` (có thể rỗng) là câu viết lại bằng ngôn ngữ CV, chỉ dùng dữ kiện có trong CV, chỗ cần số là placeholder `[X%]`, `[số khách hàng]`… AI không chấm điểm.
+- Code kiểm lại trước khi trả: bỏ góp ý trỏ vào ô không có hoặc ô thông tin cá nhân; số không có trong CV ở câu ví dụ thành `[X%]`/`[X]`; câu ví dụ tự thêm bằng cấp hay loại nơi làm việc bị bỏ.
+- Bản demo: "Tới ô này" gửi `/feedback` `{accepted: true, item: "review:<field>"}`, "Bỏ qua" gửi `accepted: false`. Không có nút "Dùng" (góp ý là để người dùng tự sửa, AI không ghi vào CV).
+
+**Nhảy tới ô** (`apps/web/src/components/editor/jump-to-field.ts`): trình soạn của demo đánh dấu ô bằng `data-field` (đường dẫn tính từ phần tử chứa nó, ví dụ `highlights`, `location.address`), khối danh sách bằng `data-list-section` và phần tử bằng `data-list-item`. `locateField(panel, path)` + `focusLocatedField(...)` cuộn tới, focus, chọn sẵn dòng gạch đầu dòng hoặc placeholder và viền sáng ô 2 giây. vnejob gắn các thuộc tính tương tự vào form của mình thì dùng lại được nguyên file.
 
 ### Stream của /summary
 
@@ -142,7 +162,7 @@ Bản demo dùng các hàm này để:
 - tô vàng placeholder trong ô nhập và bản xem trước trên màn hình (bản in không tô);
 - khi bấm "Xuất PDF" mà CV còn placeholder thì hỏi lại "CV còn N chỗ cần điền". Bấm vào từng chỗ để nhảy tới đúng ô; vẫn cho xuất nếu người dùng muốn.
 
-Phase 4 `/review` sẽ dùng `findPlaceholders` cho check "không còn placeholder".
+Mục `text.placeholders` của `reviewCv` dùng cùng hàm `findPlaceholders`, và cả hai chỗ nhảy tới ô bằng cùng một cơ chế (`jump-to-field.ts`).
 
 ### Dữ liệu CV gửi cho /summary: `CvCompact`
 
@@ -185,6 +205,7 @@ Phase 4 `/review` sẽ dùng `findPlaceholders` cho check "không còn placehold
 - `/skills` và `/draft` chỉ gửi ngành, chuyên môn, nhóm số năm (và mẫu CV với `/draft`).
 - `/improve-text` và `/rewrite-bullets` gửi đúng đoạn văn người dùng chọn (kèm vị trí và tên công ty/dự án với `/rewrite-bullets`).
 - `/summary` gửi `CvCompact` (không có thông tin liên hệ hay định danh) cùng chức danh mục tiêu.
+- `/review` nhận cả CV nhưng chỉ gửi cho model phần đã bỏ họ tên, ngày sinh, giới tính, email, SĐT, địa chỉ, ảnh và đường dẫn (có test kiểm prompt). Log chỉ có số góp ý bị loại, số số liệu bị thay.
 - `/parse` buộc phải gửi **cả file CV** (gồm họ tên, email, SĐT, địa chỉ), vì đó là việc cần làm: PDF và ảnh gửi nguyên file, DOCX gửi bản HTML (bỏ ảnh), TXT gửi nội dung chữ. Đây là lý do cần dòng xin đồng ý và key trả phí. Log chỉ ghi loại file, dung lượng, số trang và các con số đếm (số ký tự lỗi đã xóa, số trường bị giữ lại…).
 
 ## 6. Ghi chú cho vnejob: lỗi d và e trên site hiện tại
@@ -199,7 +220,9 @@ Bản demo đã làm đúng hai điểm dưới đây; vnejob nên sửa phía m
   - Tiêu đề mục trong bản xem trước **và** PDF phải lấy theo ngôn ngữ của CV, không theo ngôn ngữ giao diện. Dùng `SECTION_LABELS[cv.language]`, ví dụ `MỤC TIÊU NGHỀ NGHIỆP` ↔ `CAREER OBJECTIVE`.
   - Các nhãn phụ dùng `CV_LABELS[cv.language]` ("Hiện tại" ↔ "Present", "Điện thoại" ↔ "Phone"…).
   - Ngày tháng định dạng bằng `formatDateRange` (`03/2021` ↔ `Mar 2021`), số điện thoại bằng `formatPhone` (`0912 345 678` ↔ `+84 912 345 678`).
-  - Ngôn ngữ của CV cần được lưu thành một trường riêng (`cv.language`). Từ Phase 3, `/parse` tự nhận diện và trả về `detectedLanguage`; từ Phase 4, người dùng đổi được thiết lập này trong trình soạn.
+  - Ngôn ngữ của CV cần được lưu thành một trường riêng (`cv.language`). `/parse` tự nhận diện và trả về `detectedLanguage`; trình soạn có công tắc "CV: Tiếng Việt | English" (thanh công cụ). Đổi ngôn ngữ chỉ đổi tiêu đề mục, định dạng ngày và SĐT, ngôn ngữ đầu ra của AI; nội dung đã viết **không** tự dịch (demo hiện toast nhắc dùng "Cải thiện → Dịch", có Hoàn tác). Mục `text.language` của `reviewCv` chỉ ra các đoạn còn viết bằng ngôn ngữ kia.
+  - Địa chỉ trên CV nên ghép bằng `formatAddress(basics.location)`: không lặp tỉnh/thành khi ô Địa chỉ đã ghi.
+  - Tên ngoại ngữ trên CV nên ghép bằng `languageDisplayName(item.language, cv.language)`: tên phổ biến ("Tiếng Anh", "Anh", "English", "tieng anh"…) hiện theo ngôn ngữ CV ("English" ở CV tiếng Anh), tên gõ tự do giữ nguyên. Gợi ý cho ô Ngoại ngữ lấy từ `COMMON_LANGUAGES` (`name.vi`, `name.en`). Không cần chuyển đổi dữ liệu đã lưu.
 - **Liên quan tới lỗi b (ký tự "▯"):** bản xem trước và PDF nên vẽ icon bằng SVG thay vì icon font. Icon font nằm trong vùng ký tự Private Use; khi người dùng tải lại chính file PDF đó lên để bóc tách, các ký tự này biến thành "▯".
 
 ## 7. Chép các component AI sang vnejob
@@ -216,6 +239,7 @@ Các component trong `apps/web/src/components/cv-ai/` chỉ phụ thuộc vào s
 | `ai-bullets.tsx` | Nút "Gợi ý bằng AI" cho ô gạch đầu dòng (`/rewrite-bullets`). |
 | `skill-suggestions.tsx` | Chip kỹ năng theo ba nhóm; bấm chip là thêm, có Hoàn tác. |
 | `draft-suggestions.tsx` | Bước gợi ý sau "Tiếp tục với AI": chọn chức danh, một mục tiêu, các kỹ năng, chứng chỉ; "Áp dụng lựa chọn" / "Bỏ qua". |
+| `cv-review-panel.tsx` | `CvReviewPanel` (điểm, Cần sửa / Đã đạt, góp ý của AI với "Tới ô này" / "Bỏ qua") và hook `useAiReview(cv, cvJson)` giữ trạng thái góp ý (để panel ở nhiều chỗ dùng chung). Điểm truyền vào từ `reviewCv`. |
 | `parse-cv-dialog.tsx` | `ParseCvDialog`: hộp thoại "Up CV có sẵn" gồm bước tải lên (kéo thả, dòng xin đồng ý, cảnh báo key miễn phí, thanh tiến độ) và màn xem lại (Ghi đè / Gộp / Bỏ qua từng mục, trường chưa chắc, "Vẫn dùng", chọn ngôn ngữ). Nhận `current` và trả CV mới qua `onApply`; nhãn nút áp dụng truyền vào (`applyLabel`). |
 
 `client.ts` có thêm `parse(file, {consent, onProgress, signal})`. Hàm này dùng `XMLHttpRequest` (vì `fetch` chưa báo được tiến độ tải lên), báo tiến độ dạng `{phase: 'upload' | 'processing', percent}` và trả lỗi `CvAiError` như các hàm khác. `ai-context.tsx` giữ thêm `freeTier` đọc từ `/status`.
@@ -223,10 +247,10 @@ Các component trong `apps/web/src/components/cv-ai/` chỉ phụ thuộc vào s
 Hai component phụ cho placeholder nằm trong `apps/web/src/components/editor/` (gắn với form của bản demo, chép nếu vnejob muốn cùng hành vi):
 
 - `placeholder-marks.tsx`: lớp phủ tô vàng `[…]` trong ô nhập;
-- `placeholder-check-dialog.tsx`: hộp thoại "CV còn N chỗ cần điền" trước khi xuất PDF.
+- `placeholder-check-dialog.tsx`: hộp thoại "CV còn N chỗ cần điền" trước khi xuất PDF;
+- `jump-to-field.ts`: nhảy tới ô theo đường dẫn trường (xem mục "Kiểm tra CV").
 
 ## 8. Sẽ bổ sung
 
 - Bảng "bước trong luồng của vnejob ↔ API cần gọi" (hoàn chỉnh ở Phase 5).
 - Bảng map dữ liệu giữa `CvSchema` và model CV của vnejob; cột phía vnejob để team vnejob điền (xem trước bản thiết kế schema ở PLAN.md §3).
-- `/review` (Phase 4).

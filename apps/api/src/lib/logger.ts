@@ -26,6 +26,8 @@ export const LOG_FIELDS = [
   'replacedNumbers',
   'droppedItems',
   'restoredApproximations',
+  // /review: số câu ví dụ bị bỏ vì tự thêm bằng cấp / loại nơi làm việc
+  'droppedExamples',
   // /parse: chỉ loại file và các con số đếm, không bao giờ có nội dung CV
   'fileKind',
   'fileBytes',

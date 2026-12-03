@@ -321,6 +321,67 @@ const text = (expr) => evaluate(`(${expr})?.textContent ?? ''`);
 console.log(`E2E cv-assist · ${BASE} · ảnh chụp: ${OUT}`);
 try {
   await viewport(1280, 900);
+  const REVIEW = `document.querySelector('aside[aria-label="Kiểm tra CV"] [data-cv-review]')`;
+  const toolbarScore = async () =>
+    Number(await text(`document.querySelector('[data-review-open] [aria-label$="điểm"]')`));
+  const panelScore = async () =>
+    Number(await evaluate(`${REVIEW}?.querySelector('[data-review-score]')?.dataset.reviewScore`));
+  const activeField = () =>
+    evaluate(
+      `(() => { const el = document.activeElement; return { tab: document.querySelector('[role="tab"][data-state="active"]')?.id, field: el?.closest('[data-field]')?.dataset.field ?? null, item: el?.closest('[data-list-item]')?.dataset.listItem ?? null, tag: el?.tagName, selected: el?.value?.slice(el.selectionStart, el.selectionEnd) ?? '', flash: Boolean(el?.closest('[data-flash]')) }; })()`,
+    );
+
+  step('0. CV mới (trống): chưa hiện điểm, panel gợi ý vài việc nên làm trước');
+  await navigate(`${BASE}/tao-cv/soan/demo`);
+  await waitFor(`document.querySelector('[data-review-open]')`, 'trình soạn CV trống');
+  check(
+    !(await evaluate(
+      `Boolean(document.querySelector('[data-review-open] [aria-label$="điểm"]'))`,
+    )) && !/\d/.test(await text(`document.querySelector('[data-review-open]')`)),
+    'thanh công cụ: nút "Kiểm tra CV" không có huy hiệu điểm',
+  );
+  await click(`document.querySelector('[data-review-open]')`, 'Kiểm tra CV (CV trống)');
+  await waitFor(`${REVIEW}?.hasAttribute('data-review-empty')`, 'panel CV trống');
+  const emptyPanel = await evaluate(
+    `({ text: ${REVIEW}.textContent, steps: [...${REVIEW}.querySelectorAll('[data-review-first-steps] [data-review-issue]')].map((b) => b.dataset.reviewIssue), checks: ${REVIEW}.querySelectorAll('[data-review-check]').length, score: Boolean(${REVIEW}.querySelector('[data-review-score]')), ai: Boolean(${REVIEW}.querySelector('[data-review-ai]')) })`,
+  );
+  check(
+    emptyPanel.text.includes('Điền vài thông tin để xem điểm CV') &&
+      !emptyPanel.score &&
+      emptyPanel.checks === 0 &&
+      !emptyPanel.ai,
+    'panel: "Điền vài thông tin để xem điểm CV", không điểm, không liệt kê 16 mục, chưa có nút AI',
+  );
+  check(
+    emptyPanel.steps.length >= 3 &&
+      emptyPanel.steps.length <= 5 &&
+      emptyPanel.steps[0] === 'basics.name',
+    `${emptyPanel.steps.length} việc nên làm trước (${emptyPanel.steps.join(', ')})`,
+  );
+  await shot('00-empty-review');
+  await click(
+    `${REVIEW}.querySelector('[data-review-first-steps] [data-review-issue]')`,
+    'việc 1: Thêm họ và tên',
+  );
+  await sleep(400);
+  const nameJump = await activeField();
+  check(nameJump.field === 'name' && nameJump.flash, 'bấm việc 1 → con trỏ ở ô Họ và tên');
+  await s('Input.insertText', { text: 'Nguyễn Văn Giả' });
+  await waitFor(`${REVIEW}?.querySelector('[data-review-score]')`, 'điểm hiện sau khi có họ tên');
+  const firstScore = await panelScore();
+  const naText = await text(`${REVIEW}.querySelector('[data-review-na]')`);
+  const failedAfterName = await evaluate(
+    `[...${REVIEW}.querySelectorAll('[data-review-check]')].map((e) => e.dataset.reviewCheck)`,
+  );
+  check(
+    (await toolbarScore()) === firstScore &&
+      naText.includes('Chưa kiểm') &&
+      naText.includes('Email và số điện thoại hợp lệ') &&
+      failedAfterName.includes('sections.contact') &&
+      !failedAfterName.includes('contact.valid') &&
+      !failedAfterName.includes('text.placeholders'),
+    `có họ tên → hiện điểm ${firstScore}/100; mục chưa có gì để kiểm nằm ở "Chưa kiểm", không bị tính trượt`,
+  );
 
   step('1. AI hỗ trợ tạo CV → chọn định hướng → Tiếp tục với AI');
   await navigate(`${BASE}/tao-cv/ai`);
@@ -551,6 +612,13 @@ try {
       (await value(fieldByLabel('Chứng chỉ (nếu có)'))) === 'IELTS',
     'khối Ngoại ngữ đã có "Tiếng Anh – IELTS" từ bước gợi ý',
   );
+  const languageOptions = await evaluate(
+    `[...document.getElementById(${fieldByLabel('Ngoại ngữ')}.getAttribute('list')).options].map((o) => o.value + '|' + o.label)`,
+  );
+  check(
+    languageOptions.includes('Tiếng Nhật|Japanese') && languageOptions.length >= 6,
+    `ô Ngoại ngữ gợi ý ${languageOptions.length} ngoại ngữ phổ biến, kèm tên tiếng Anh`,
+  );
   await selectOption(fieldByLabel('Trình độ'), 'Khá', 'Trình độ');
   await replaceText(fieldByLabel('Chứng chỉ (nếu có)'), 'IELTS 7.0', 'Chứng chỉ ngoại ngữ');
   await shot('07-skills-languages');
@@ -667,6 +735,13 @@ try {
   );
   check(!/[\uE000-\uF8FF▯□]/u.test(reviewText), 'không còn ký tự icon "▯" (lỗi b)');
   check(
+    reviewText.includes('14/02/1998') &&
+      !reviewText.includes('1998-02-14') &&
+      reviewText.includes('0912 345 678') &&
+      !reviewText.includes('+84912345678'),
+    'màn xem lại: ngày sinh dd/mm/yyyy, SĐT nhóm số như bản xem trước (chỉ đổi cách hiển thị)',
+  );
+  check(
     reviewText.includes('Lê Thị Mai') && reviewText.includes('lethimai.marketing@example.com'),
     'họ tên, email đọc đúng',
   );
@@ -772,6 +847,179 @@ try {
   );
   dialogAccept = true;
 
+  step('8b. Kiểm tra CV (1280px): điểm cập nhật khi gõ, bấm việc cần sửa → tới đúng ô');
+  await click(`document.getElementById('tab-personal')`, 'tab Cá nhân');
+  const score0 = await toolbarScore();
+  check(score0 > 0 && score0 < 100, `nút "Kiểm tra CV" trên thanh công cụ có điểm ${score0}/100`);
+  await click(`document.querySelector('[data-review-open]')`, 'Kiểm tra CV (thanh công cụ)');
+  await waitFor(REVIEW, 'panel Kiểm tra CV ở khung bên phải');
+  check((await panelScore()) === score0, 'panel hiện cùng điểm');
+  const failedIds = await evaluate(
+    `[...${REVIEW}.querySelectorAll('[data-review-check]')].map((e) => e.dataset.reviewCheck)`,
+  );
+  check(
+    failedIds.includes('sections.contact'),
+    `liệt kê mục chưa đạt (${failedIds.join(', ')}), có "Có email hoặc số điện thoại"`,
+  );
+  check(
+    (await text(REVIEW)).includes('Không dùng tuổi, giới tính hay ảnh'),
+    'ghi rõ không dùng tuổi, giới tính, ảnh để chấm',
+  );
+  const many = await evaluate(
+    `(() => { const btn = ${REVIEW}.querySelector('[data-review-more]'); if (!btn) return null; const card = btn.closest('[data-review-check]'); return { id: card.dataset.reviewCheck, label: btn.textContent.trim(), shown: card.querySelectorAll('ul > li').length }; })()`,
+  );
+  check(
+    many !== null && many.shown === 2 && /^Xem thêm \d+ chỗ$/.test(many.label),
+    `thẻ nhiều chỗ cần sửa (${many?.id}) chỉ hiện 2 chỗ đầu, kèm nút "${many?.label}"`,
+  );
+  if (many) {
+    const MORE = `${REVIEW}.querySelector('[data-review-more="${many.id}"]')`;
+    await click(MORE, many.label);
+    const expanded = await evaluate(
+      `({ shown: ${MORE}.closest('[data-review-check]').querySelectorAll('ul > li').length, label: ${MORE}.textContent.trim() })`,
+    );
+    check(
+      expanded.shown === 2 + Number(many.label.match(/\d+/)[0]) ||
+        (expanded.shown > 2 && expanded.label === 'Thu gọn'),
+      `bấm → hiện đủ ${expanded.shown} chỗ, nút đổi thành "${expanded.label}"`,
+    );
+    await click(MORE, 'Thu gọn');
+  }
+  await shot('09a-review-panel');
+  await click(
+    `${REVIEW}.querySelector('[data-review-check="sections.contact"] [data-review-issue]')`,
+    'việc cần sửa: thiếu email/SĐT',
+  );
+  await sleep(400);
+  const contactJump = await activeField();
+  check(
+    contactJump.tab === 'tab-personal' && contactJump.field === 'email' && contactJump.flash,
+    'bấm việc cần sửa → tab Cá nhân, con trỏ ở ô Email, ô được làm sáng',
+  );
+  await s('Input.insertText', { text: 'nguyen.van.gia@example.com' });
+  await waitFor(
+    `(${REVIEW}) && !${REVIEW}.querySelector('[data-review-check="sections.contact"]')`,
+    'điểm cập nhật',
+  );
+  const score1 = await panelScore();
+  check(
+    score1 > score0 && (await toolbarScore()) === score1,
+    `gõ email → điểm cập nhật ngay ${score0} → ${score1}, mục liên hệ chuyển sang "Đã đạt"`,
+  );
+
+  step('8c. Góp ý từ AI (model giả): 3 góp ý, chặn số bịa, "Tới ô này"');
+  const quotaBefore = await text(visibleByText('p', 'lượt AI hôm nay'));
+  await click(
+    `[...${REVIEW}.querySelectorAll('button')].find((b) => b.textContent.includes('Nhận góp ý từ AI'))`,
+    'Nhận góp ý từ AI',
+  );
+  await waitFor(`${REVIEW}.querySelector('[data-review-suggestion]')`, 'góp ý của AI', 20000);
+  const suggestions = await evaluate(
+    `[...${REVIEW}.querySelectorAll('[data-review-suggestion]')].map((li) => ({ field: li.dataset.reviewSuggestion, text: li.textContent }))`,
+  );
+  check(
+    suggestions.map((x) => x.field).join(',') === 'work.0.highlights.0,basics.summary,skills',
+    `3 góp ý, mỗi góp ý gắn đúng một ô (${suggestions.map((x) => x.field).join(', ')}); góp ý trỏ vào email và kinh nghiệm không có đã bị bỏ`,
+  );
+  check(
+    suggestions[0]?.text.includes('[X%]') && !suggestions.some((x) => x.text.includes('25%')),
+    'số bịa "25%" trong câu ví dụ đã thành [X%]',
+  );
+  check(
+    !(await text(REVIEW)).match(/\d+\s*\/\s*10\b/) && (await panelScore()) === score1,
+    'AI không chấm điểm; điểm vẫn là điểm tính bằng code',
+  );
+  check(
+    (await text(visibleByText('p', 'lượt AI hôm nay'))) !== quotaBefore,
+    `dùng 1 lượt (${quotaBefore} → ${await text(visibleByText('p', 'lượt AI hôm nay'))})`,
+  );
+  await shot('09b-review-ai');
+  await click(
+    `[...${REVIEW}.querySelector('[data-review-suggestion="work.0.highlights.0"]').querySelectorAll('button')].find((b) => b.textContent.includes('Tới ô này'))`,
+    'Tới ô này (gạch đầu dòng 1)',
+  );
+  await sleep(400);
+  const aiJump = await activeField();
+  const firstLine = await evaluate(`document.activeElement.value.split('\\n')[0]`);
+  check(
+    aiJump.tab === 'tab-experience' &&
+      aiJump.field === 'highlights' &&
+      aiJump.item === '0' &&
+      aiJump.selected === firstLine,
+    'bấm "Tới ô này" → tab Kinh nghiệm, ô gạch đầu dòng của kinh nghiệm 1, chọn sẵn đúng dòng 1',
+  );
+  await click(`document.getElementById('tab-personal')`, 'tab Cá nhân');
+  await type(fieldByLabel('Tỉnh / Thành phố'), ' ', 'sửa CV sau khi có góp ý');
+  await waitFor(
+    `${REVIEW}.textContent.includes('CV đã thay đổi sau lần góp ý này')`,
+    'nhắc CV đã đổi sau lần góp ý',
+  );
+  ok('sửa CV → nhắc "CV đã thay đổi sau lần góp ý này"');
+
+  step('8d. Ngôn ngữ CV: Tiếng Việt → English → tiêu đề bản xem trước đổi theo');
+  const LANGUAGE_SELECT = `[...document.querySelectorAll('[aria-label="Ngôn ngữ CV"]')].find((e) => e.offsetParent !== null)`;
+  const scoreVi = await toolbarScore();
+  await selectOption(LANGUAGE_SELECT, 'CV: English', 'Ngôn ngữ CV');
+  await waitFor(
+    visibleByText('[data-sonner-toast]', 'Đã đổi ngôn ngữ CV sang English'),
+    'toast đổi ngôn ngữ',
+  );
+  ok('toast: đổi ngôn ngữ, nội dung không tự dịch');
+  await click(
+    visibleByText('aside button', 'Xem trước trực tiếp', true),
+    'khung bên phải: Xem trước trực tiếp',
+  );
+  await waitFor(PREVIEW, 'bản xem trước');
+  const previewEn = await text(PREVIEW);
+  check(
+    previewEn.includes('WORK EXPERIENCE') && !previewEn.includes('KINH NGHIỆM LÀM VIỆC'),
+    'tiêu đề mục trong bản xem trước chuyển sang tiếng Anh',
+  );
+  check(
+    previewEn.includes('English – Intermediate (IELTS 7.0)') && !previewEn.includes('Tiếng Anh'),
+    'ngoại ngữ trong bản xem trước: "English – Intermediate (IELTS 7.0)", không còn "Tiếng Anh"',
+  );
+  const scoreEn = await toolbarScore();
+  check(
+    scoreEn < scoreVi,
+    `nội dung vẫn tiếng Việt → mục "Nội dung đúng ngôn ngữ CV" không đạt (${scoreVi} → ${scoreEn})`,
+  );
+  const LANGUAGE_TOAST = visibleByText('[data-sonner-toast]', 'Đã đổi ngôn ngữ CV sang English');
+  await waitFor(`${LANGUAGE_TOAST}?.getBoundingClientRect().top >= 0`, 'toast nằm yên');
+  await sleep(400);
+  await click(
+    `[...${LANGUAGE_TOAST}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Hoàn tác')`,
+    'Hoàn tác (toast đổi ngôn ngữ)',
+  );
+  await sleep(300);
+  check(
+    (await text(PREVIEW)).includes('KINH NGHIỆM LÀM VIỆC') &&
+      (await text(LANGUAGE_SELECT)).includes('Tiếng Việt') &&
+      (await toolbarScore()) === scoreVi,
+    'Hoàn tác → về Tiếng Việt, tiêu đề và điểm như cũ',
+  );
+
+  step('8e. In mẫu 2 cột: nền cột bên lặp lại ở mọi trang in');
+  const TEMPLATE_SELECT = `document.querySelector('[aria-label="Mẫu CV"]')`;
+  if (!(await text(TEMPLATE_SELECT)).includes('Hiện đại')) {
+    await selectOption(TEMPLATE_SELECT, 'Mẫu: Hiện đại', 'Mẫu CV');
+  }
+  await s('Emulation.setEmulatedMedia', { media: 'print' });
+  await sleep(300);
+  const printColumn = await evaluate(
+    `(() => { const col = document.querySelector('[data-print-preview] [data-print-column]'); if (!col) return null; const cs = getComputedStyle(col); const r = col.getBoundingClientRect(); return { display: cs.display, position: cs.position, bg: cs.backgroundColor, top: r.top, height: r.height, vh: innerHeight, article: getComputedStyle(document.querySelector('[data-print-preview] article')).backgroundColor }; })()`,
+  );
+  await s('Emulation.setEmulatedMedia', { media: '' });
+  check(
+    printColumn?.display === 'block' &&
+      printColumn.position === 'fixed' &&
+      printColumn.top === 0 &&
+      printColumn.height === printColumn.vh &&
+      printColumn.bg !== 'rgba(0, 0, 0, 0)' &&
+      printColumn.article === 'rgba(0, 0, 0, 0)',
+    'khi in: khối nền cột trái position:fixed phủ hết chiều cao trang (Chrome vẽ lại ở mọi trang), nền trang trong suốt',
+  );
+
   step('9. Giao diện ở 1000px: thanh công cụ không tràn');
   await viewport(1000, 800);
   await sleep(500);
@@ -872,6 +1120,41 @@ try {
     (await value(fieldByLabel('Mục tiêu nghề nghiệp'))) === summaryBefore390,
     'Hoàn tác trên thanh ở 390px → về nội dung cũ',
   );
+
+  step('10b. Kiểm tra CV ở 390px: nút trên thanh công cụ → tab Xem trước, panel vừa màn hình');
+  await evaluate('window.scrollTo(0, 0)');
+  await click(`document.querySelector('[data-review-open]')`, 'Kiểm tra CV (390px)');
+  const INLINE_REVIEW = `document.querySelector('[data-review-inline] [data-cv-review]')`;
+  await waitFor(`${INLINE_REVIEW}?.offsetParent`, 'panel trong tab Xem trước');
+  await sleep(600);
+  const inline = await evaluate(
+    `(() => { const r = ${INLINE_REVIEW}.getBoundingClientRect(); return { tab: document.querySelector('[role="tab"][data-state="active"]')?.id, left: r.left, right: r.right, scrollWidth: document.documentElement.scrollWidth }; })()`,
+  );
+  check(
+    inline.tab === 'tab-preview' &&
+      inline.left >= 0 &&
+      inline.right <= 390 &&
+      inline.scrollWidth <= 390,
+    `mở tab Xem trước, panel nằm gọn trong 390px (scrollWidth ${inline.scrollWidth})`,
+  );
+  await shot('14b-mobile-review');
+  const mobileIssue = await evaluate(
+    `${INLINE_REVIEW}.querySelector('[data-review-issue]')?.dataset.reviewIssue ?? null`,
+  );
+  if (mobileIssue) {
+    await click(
+      `${INLINE_REVIEW}.querySelector('[data-review-issue]')`,
+      `việc cần sửa ${mobileIssue}`,
+    );
+    await sleep(500);
+    const mobileJump = await evaluate(
+      `({ tab: document.querySelector('[role="tab"][data-state="active"]')?.id, inField: Boolean(document.activeElement?.closest('[data-field]')) || Boolean(document.querySelector('[data-flash]')) })`,
+    );
+    check(
+      mobileJump.tab !== 'tab-preview' && mobileJump.inField,
+      `bấm "${mobileIssue}" → sang tab ${mobileJump.tab}, tới đúng ô`,
+    );
+  }
 
   step('11. /tao-cv: "Up CV có sẵn" → ảnh chụp CV → tạo CV (390px)');
   dialogAccept = true;

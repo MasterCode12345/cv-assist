@@ -35,6 +35,7 @@ export function ExperienceForm({
   const { language } = useEditorCv();
   return (
     <ListEditor
+      section="work"
       items={items}
       onChange={onChange}
       create={() => createListItem('work')}
@@ -45,18 +46,21 @@ export function ExperienceForm({
       renderItem={(w, update) => (
         <>
           <TextField
+            name="position"
             label="Vị trí"
             value={w.position}
             onChange={(position) => update({ position })}
             maxLength={LIMITS.mediumText}
           />
           <TextField
+            name="name"
             label="Công ty"
             value={w.name}
             onChange={(name) => update({ name })}
             maxLength={LIMITS.mediumText}
           />
           <TextField
+            name="location"
             label="Địa điểm"
             value={w.location}
             onChange={(location) => update({ location })}
@@ -65,6 +69,7 @@ export function ExperienceForm({
           />
           <DateRangeFields value={w} onChange={update} currentLabel="Tôi đang làm ở đây" />
           <AiTextareaField
+            name="summary"
             label="Mô tả công việc"
             value={w.summary}
             onChange={(summary) => update({ summary })}
@@ -87,6 +92,7 @@ export function ExperienceForm({
             {({ button, panel }) => (
               <div className="space-y-2 sm:col-span-2">
                 <HighlightsField
+                  name="highlights"
                   label="Thành tích nổi bật (gạch đầu dòng)"
                   value={w.highlights}
                   onChange={(highlights) => update({ highlights })}
@@ -112,6 +118,7 @@ export function EducationForm({
 }) {
   return (
     <ListEditor
+      section="education"
       items={items}
       onChange={onChange}
       create={() => createListItem('education')}
@@ -122,6 +129,7 @@ export function EducationForm({
       renderItem={(e, update) => (
         <>
           <TextField
+            name="institution"
             label="Trường"
             value={e.institution}
             onChange={(institution) => update({ institution })}
@@ -129,6 +137,7 @@ export function EducationForm({
             className="sm:col-span-2"
           />
           <TextField
+            name="studyType"
             label="Bằng cấp"
             value={e.studyType}
             onChange={(studyType) => update({ studyType })}
@@ -136,6 +145,7 @@ export function EducationForm({
             placeholder="Cử nhân, Kỹ sư, Thạc sĩ…"
           />
           <TextField
+            name="area"
             label="Chuyên ngành"
             value={e.area}
             onChange={(area) => update({ area })}
@@ -143,6 +153,7 @@ export function EducationForm({
           />
           <DateRangeFields value={e} onChange={update} currentLabel="Tôi đang học ở đây" />
           <TextField
+            name="score"
             label="Điểm trung bình (GPA)"
             value={e.score}
             onChange={(score) => update({ score })}
@@ -150,6 +161,7 @@ export function EducationForm({
             placeholder="3.6/4"
           />
           <TextAreaField
+            name="summary"
             label="Ghi chú"
             value={e.summary}
             onChange={(summary) => update({ summary })}
@@ -173,6 +185,7 @@ export function CertificatesForm({
 }) {
   return (
     <ListEditor
+      section="certificates"
       items={items}
       onChange={onChange}
       create={() => createListItem('certificates')}
@@ -183,6 +196,7 @@ export function CertificatesForm({
       renderItem={(c, update) => (
         <>
           <TextField
+            name="name"
             label="Tên chứng chỉ"
             value={c.name}
             onChange={(name) => update({ name })}
@@ -190,19 +204,27 @@ export function CertificatesForm({
             className="sm:col-span-2"
           />
           <TextField
+            name="issuer"
             label="Đơn vị cấp"
             value={c.issuer}
             onChange={(issuer) => update({ issuer })}
             maxLength={LIMITS.mediumText}
           />
-          <MonthYearField label="Ngày cấp" value={c.date} onChange={(date) => update({ date })} />
+          <MonthYearField
+            name="date"
+            label="Ngày cấp"
+            value={c.date}
+            onChange={(date) => update({ date })}
+          />
           <TextField
+            name="credentialId"
             label="Mã chứng chỉ"
             value={c.credentialId}
             onChange={(credentialId) => update({ credentialId })}
             maxLength={LIMITS.credentialId}
           />
           <TextField
+            name="url"
             label="Đường dẫn xác minh"
             type="url"
             value={c.url}
@@ -225,6 +247,7 @@ export function AwardsForm({
 }) {
   return (
     <ListEditor
+      section="awards"
       items={items}
       onChange={onChange}
       create={() => createListItem('awards')}
@@ -235,6 +258,7 @@ export function AwardsForm({
       renderItem={(a, update) => (
         <>
           <TextField
+            name="title"
             label="Tên giải thưởng"
             value={a.title}
             onChange={(title) => update({ title })}
@@ -242,13 +266,20 @@ export function AwardsForm({
             className="sm:col-span-2"
           />
           <TextField
+            name="awarder"
             label="Đơn vị trao tặng"
             value={a.awarder}
             onChange={(awarder) => update({ awarder })}
             maxLength={LIMITS.mediumText}
           />
-          <MonthYearField label="Thời gian" value={a.date} onChange={(date) => update({ date })} />
+          <MonthYearField
+            name="date"
+            label="Thời gian"
+            value={a.date}
+            onChange={(date) => update({ date })}
+          />
           <TextAreaField
+            name="summary"
             label="Mô tả"
             value={a.summary}
             onChange={(summary) => update({ summary })}
@@ -272,6 +303,7 @@ export function ProjectsForm({
   const { language } = useEditorCv();
   return (
     <ListEditor
+      section="projects"
       items={items}
       onChange={onChange}
       create={() => createListItem('projects')}
@@ -282,6 +314,7 @@ export function ProjectsForm({
       renderItem={(p, update) => (
         <>
           <TextField
+            name="name"
             label="Tên dự án"
             value={p.name}
             onChange={(name) => update({ name })}
@@ -289,12 +322,14 @@ export function ProjectsForm({
             className="sm:col-span-2"
           />
           <TextField
+            name="role"
             label="Vai trò"
             value={p.role}
             onChange={(role) => update({ role })}
             maxLength={LIMITS.shortText}
           />
           <TextField
+            name="entity"
             label="Khách hàng / Tổ chức"
             value={p.entity}
             onChange={(entity) => update({ entity })}
@@ -302,6 +337,7 @@ export function ProjectsForm({
           />
           <DateRangeFields value={p} onChange={update} currentLabel="Dự án đang thực hiện" />
           <AiTextareaField
+            name="description"
             label="Mô tả dự án"
             value={p.description}
             onChange={(description) => update({ description })}
@@ -323,6 +359,7 @@ export function ProjectsForm({
             {({ button, panel }) => (
               <div className="space-y-2 sm:col-span-2">
                 <HighlightsField
+                  name="highlights"
                   label="Đóng góp nổi bật (gạch đầu dòng)"
                   value={p.highlights}
                   onChange={(highlights) => update({ highlights })}
@@ -333,6 +370,7 @@ export function ProjectsForm({
             )}
           </AiBulletsAssist>
           <ChipInput
+            name="keywords"
             label="Công nghệ sử dụng"
             values={p.keywords}
             onAdd={(keyword) => update({ keywords: [...p.keywords, keyword] })}
@@ -343,6 +381,7 @@ export function ProjectsForm({
             className="sm:col-span-2"
           />
           <TextField
+            name="url"
             label="Đường dẫn"
             type="url"
             value={p.url}
@@ -367,6 +406,7 @@ export function ActivitiesForm({
   const { language } = useEditorCv();
   return (
     <ListEditor
+      section="activities"
       items={items}
       onChange={onChange}
       create={() => createListItem('activities')}
@@ -377,12 +417,14 @@ export function ActivitiesForm({
       renderItem={(a, update) => (
         <>
           <TextField
+            name="organization"
             label="Tổ chức"
             value={a.organization}
             onChange={(organization) => update({ organization })}
             maxLength={LIMITS.mediumText}
           />
           <TextField
+            name="position"
             label="Vai trò"
             value={a.position}
             onChange={(position) => update({ position })}
@@ -390,6 +432,7 @@ export function ActivitiesForm({
           />
           <DateRangeFields value={a} onChange={update} currentLabel="Tôi đang tham gia" />
           <AiTextareaField
+            name="summary"
             label="Mô tả"
             value={a.summary}
             onChange={(summary) => update({ summary })}
@@ -400,6 +443,7 @@ export function ActivitiesForm({
             item="activities.summary"
           />
           <HighlightsField
+            name="highlights"
             label="Đóng góp nổi bật (gạch đầu dòng)"
             value={a.highlights}
             onChange={(highlights) => update({ highlights })}

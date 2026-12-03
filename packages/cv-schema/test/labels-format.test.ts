@@ -14,6 +14,7 @@ import {
   SKILL_CATEGORY_LABELS,
   TEMPLATES,
   TEMPLATE_OPTIONS,
+  formatAddress,
   formatDateRange,
   formatPartialDate,
 } from '../src/index.js';
@@ -103,5 +104,22 @@ describe('formatDateRange', () => {
     expect(formatDateRange({ startDate: '2020', endDate: '2021' }, 'vi')).toBe('2020 – 2021');
     expect(formatDateRange({ startDate: '2020-01', endDate: '' }, 'vi')).toBe('01/2020');
     expect(formatDateRange({ startDate: '', endDate: '' }, 'en')).toBe('');
+  });
+});
+
+describe('formatAddress (không lặp tỉnh/thành)', () => {
+  it.each([
+    [
+      '45 Nguyen Hue, District 1, Ho Chi Minh City',
+      'Ho Chi Minh City',
+      '45 Nguyen Hue, District 1, Ho Chi Minh City',
+    ],
+    ['123 Lê Lợi, Quận 1, TP. Hồ Chí Minh', 'Hồ Chí Minh', '123 Lê Lợi, Quận 1, TP. Hồ Chí Minh'],
+    ['Số 8 Hai Bà Trưng, Hoàn Kiếm, Ha Noi', 'Hà Nội', 'Số 8 Hai Bà Trưng, Hoàn Kiếm, Ha Noi'],
+    ['Số 8 Hai Bà Trưng, Hoàn Kiếm', 'Hà Nội', 'Số 8 Hai Bà Trưng, Hoàn Kiếm, Hà Nội'],
+    ['', 'Đà Nẵng', 'Đà Nẵng'],
+    ['Quận 7', '', 'Quận 7'],
+  ])('"%s" + "%s" → "%s"', (address, city, expected) => {
+    expect(formatAddress({ address, city })).toBe(expected);
   });
 });

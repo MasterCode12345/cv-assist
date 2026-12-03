@@ -1,9 +1,17 @@
-import { CvCompactSchema, IMPROVE_ACTIONS, LANGUAGES, SUMMARY_TONES } from '@cv-assist/cv-schema';
+import {
+  CvCompactSchema,
+  CvSchema,
+  IMPROVE_ACTIONS,
+  LANGUAGES,
+  SUMMARY_TONES,
+  reviewCv,
+} from '@cv-assist/cv-schema';
 import { z } from 'zod';
 import { sha256Hex, stableStringify } from '../lib/hash.js';
 import { draftPrompt } from './draft.prompt.js';
 import { improveTextPrompt } from './improve-text.prompt.js';
 import { parsePrompt } from './parse.prompt.js';
+import { renderReviewCv, reviewPrompt } from './review.prompt.js';
 import { rewriteBulletsPrompt } from './rewrite-bullets.prompt.js';
 import { skillsPrompt } from './skills.prompt.js';
 import { summaryPrompt } from './summary.prompt.js';
@@ -13,6 +21,12 @@ export { PROMPT_VERSION } from './version.js';
 export { draftPrompt } from './draft.prompt.js';
 export { improveTextPrompt } from './improve-text.prompt.js';
 export { parsePrompt } from './parse.prompt.js';
+export {
+  renderReviewCv,
+  reviewPrompt,
+  type RenderedReviewCv,
+  type ReviewLlmOutput,
+} from './review.prompt.js';
 export { rewriteBulletsPrompt } from './rewrite-bullets.prompt.js';
 export { skillsPrompt } from './skills.prompt.js';
 export { summaryPrompt } from './summary.prompt.js';
@@ -39,6 +53,35 @@ const LOCK_CV = CvCompactSchema.parse({
   certificates: ['{certificate}'],
   projects: [{ name: '{project}', role: '{role}', description: '{desc}', highlights: ['{ph}'] }],
   awards: ['{award}'],
+});
+
+/** CV đầy đủ mẫu cho /review (mọi mục có dữ liệu giả cố định, id cố định). */
+const LOCK_REVIEW_CV = CvSchema.parse({
+  language: 'vi',
+  target: { industry: '{industry}', specialization: '{specialization}', yearsOfExperience: 3 },
+  basics: { name: '{name}', label: '{label}', email: 'x@example.com', summary: '{summary}' },
+  work: [
+    {
+      id: 'w1',
+      name: '{company}',
+      position: '{position}',
+      startDate: '2022-03',
+      isCurrent: true,
+      summary: '{work}',
+      highlights: ['{h}'],
+    },
+  ],
+  projects: [
+    { id: 'p1', name: '{project}', role: '{role}', description: '{desc}', highlights: ['{ph}'] },
+  ],
+  activities: [{ id: 'a1', organization: '{org}', position: '{pos}', highlights: ['{ah}'] }],
+  education: [
+    { id: 'e1', institution: '{school}', area: '{area}', studyType: '{degree}', endDate: '2020' },
+  ],
+  skills: [{ id: 's1', name: '{skill}' }],
+  languages: [{ id: 'l1', language: '{lang}', fluency: 'fluent', certificate: '{cert}' }],
+  certificates: [{ id: 'c1', name: '{certificate}' }],
+  awards: [{ id: 'aw1', title: '{award}' }],
 });
 
 /**
@@ -109,12 +152,28 @@ export function renderPromptsForLock(): string {
       stableStringify(parsePrompt.build({ kind: 'docx', text: { format, value: '{cv}' } })),
     );
   }
+  // /review: CV mẫu (dữ liệu giả cố định) để mã băm phủ cả cách trình bày CV và danh sách lỗi đã biết
+  for (const language of LANGUAGES) {
+    const cv = { ...LOCK_REVIEW_CV, language };
+    parts.push(
+      stableStringify(
+        reviewPrompt.build({
+          cvText: renderReviewCv(cv).text,
+          language,
+          failedChecks: reviewCv(cv, { now: new Date('2026-01-01') }).checks.filter(
+            (c) => c.applicable && !c.passed,
+          ),
+        }),
+      ),
+    );
+  }
   for (const schema of [
     skillsPrompt.schema,
     improveTextPrompt.schema,
     draftPrompt.schema,
     rewriteBulletsPrompt.schema,
     parsePrompt.schema,
+    reviewPrompt.schema,
   ]) {
     parts.push(stableStringify(z.toJSONSchema(schema)));
   }

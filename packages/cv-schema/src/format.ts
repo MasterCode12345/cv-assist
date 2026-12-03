@@ -49,3 +49,31 @@ export function formatDateRange(range: DateRange, language: Language): string {
   if (start && end) return `${start} – ${end}`;
   return start || end;
 }
+
+/** Tên tỉnh/thành bỏ dấu, tiền tố "TP."/"Tỉnh", hậu tố "City"/"Province" để so sánh. */
+function placeCore(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/^(?:thanh pho|tp|tinh)\s+/, '')
+    .replace(/\s+(?:city|province)$/, '')
+    .trim();
+}
+
+/**
+ * Địa chỉ hiển thị trên CV: địa chỉ + tỉnh/thành, không lặp tỉnh/thành khi ô Địa chỉ đã ghi
+ * ("…, Quận 1, TP. Hồ Chí Minh" + "Hồ Chí Minh" → không thêm lần nữa).
+ */
+export function formatAddress(location: { address: string; city: string }): string {
+  const address = location.address.trim();
+  const city = location.city.trim();
+  if (!city) return address;
+  if (!address) return city;
+  const core = placeCore(city);
+  const last = address.split(',').at(-1) ?? '';
+  return core && placeCore(last) === core ? address : `${address}, ${city}`;
+}

@@ -36,6 +36,12 @@ export const TASK_TIMEOUTS = {
    * model dự phòng thêm 45 giây. Giao diện báo "có thể mất tới 1 phút".
    */
   parse: { timeoutMs: 60_000, fallbackTimeoutMs: 45_000 },
+  /**
+   * /review: model main đọc cả CV (đã bỏ thông tin cá nhân) và trả 3–5 góp ý. Smoke thật
+   * 2026-12-03 (flash-lite): 10,0 và 22,5 giây, nên cho 35 giây, model dự phòng thêm 25 giây.
+   * Giao diện có nút Dừng.
+   */
+  review: { timeoutMs: 35_000, fallbackTimeoutMs: 25_000 },
 } as const satisfies Record<string, TaskTimeout>;
 
 export type TaskName = keyof typeof TASK_TIMEOUTS;

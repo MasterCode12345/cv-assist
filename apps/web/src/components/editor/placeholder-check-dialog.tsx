@@ -1,11 +1,6 @@
 'use client';
 
-import {
-  EDITOR_TABS,
-  fieldPathToSection,
-  splitPlaceholders,
-  type PlaceholderHit,
-} from '@cv-assist/cv-schema';
+import { describeFieldPath, splitPlaceholders, type PlaceholderHit } from '@cv-assist/cv-schema';
 import { ChevronRightIcon, FileDownIcon } from 'lucide-react';
 import { Fragment, useRef } from 'react';
 import { Button } from '@/components/ui/button';
@@ -17,50 +12,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-
-/** Tên trường dễ hiểu cho người dùng (khóa cuối của đường dẫn). */
-const FIELD_LABELS: Record<string, string> = {
-  name: 'Tên',
-  label: 'Chức danh',
-  email: 'Email',
-  phone: 'Số điện thoại',
-  url: 'Website',
-  summary: 'Mô tả',
-  address: 'Địa chỉ',
-  city: 'Tỉnh / Thành phố',
-  position: 'Vị trí',
-  location: 'Địa điểm',
-  highlights: 'Gạch đầu dòng',
-  institution: 'Trường',
-  area: 'Chuyên ngành',
-  studyType: 'Bằng cấp',
-  score: 'Điểm',
-  issuer: 'Đơn vị cấp',
-  title: 'Tên',
-  awarder: 'Đơn vị trao',
-  role: 'Vai trò',
-  entity: 'Khách hàng',
-  description: 'Mô tả',
-  keywords: 'Công nghệ',
-  organization: 'Tổ chức',
-  language: 'Ngoại ngữ',
-  certificate: 'Chứng chỉ',
-};
-
-/** "basics.summary" → "Cá nhân · Mục tiêu nghề nghiệp"; "work.0.highlights.2" → "Kinh nghiệm 1 · Gạch đầu dòng 3". */
-export function describeField(path: string): string {
-  const tab = EDITOR_TABS.find((t) => t.id === fieldPathToSection(path))?.label ?? '';
-  const parts = path.split('.');
-  if (parts[0] === 'basics') {
-    if (path === 'basics.summary') return `${tab} · Mục tiêu nghề nghiệp`;
-    return `${tab} · ${FIELD_LABELS[parts.at(-1) ?? ''] ?? 'Thông tin'}`;
-  }
-  const [, index, key, sub] = parts;
-  const item = /^\d+$/.test(index ?? '') ? ` ${Number(index) + 1}` : '';
-  const field = key ? (FIELD_LABELS[key] ?? '') : '';
-  const line = key === 'highlights' && sub ? ` ${Number(sub) + 1}` : '';
-  return [`${tab}${item}`, field && `${field}${line}`].filter(Boolean).join(' · ');
-}
 
 /**
  * Trước khi xuất PDF: CV còn placeholder [ ] thì liệt kê từng chỗ; bấm một chỗ để tới đúng tab và
@@ -118,7 +69,7 @@ export function PlaceholderCheckDialog({
               >
                 <span className="min-w-0 flex-1">
                   <span className="block text-xs font-medium text-muted-foreground">
-                    {describeField(hit.field)}
+                    {describeFieldPath(hit.field)}
                   </span>
                   <span className="block break-words">
                     {splitPlaceholders(hit.context).map((part, i) =>

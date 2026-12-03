@@ -5,6 +5,7 @@ import { setQuotaHeaders } from '../services/quota.js';
 import { beginAiRequest, requireAi } from './ai-request.js';
 import { aiDraftHandler } from './draft.js';
 import { parseHandler, parseUpload } from './parse/handler.js';
+import { reviewHandler } from './review.js';
 import { rewriteBulletsHandler } from './rewrite-bullets.js';
 import { summaryHandler } from './summary.js';
 import type { FeatureDeps } from './deps.js';
@@ -80,6 +81,13 @@ export function createCvAiRouter(deps: FeatureDeps): Router {
     requireAi(deps),
     jsonBody,
     rewriteBulletsHandler(deps),
+  );
+  router.post(
+    '/review',
+    beginAiRequest('review', deps),
+    requireAi(deps),
+    jsonBody,
+    reviewHandler(deps),
   );
   // multipart (file + consent): body KHÔNG đi qua express.json; multer giữ file trong bộ nhớ
   router.post(

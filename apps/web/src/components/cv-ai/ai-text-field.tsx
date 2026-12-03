@@ -83,6 +83,7 @@ const IMPROVE_LOADING: Record<ImproveAction, string> = {
  */
 export function AiTextareaField({
   label,
+  name,
   value,
   onChange,
   maxLength,
@@ -95,6 +96,8 @@ export function AiTextareaField({
   summaryInput,
 }: {
   label: string;
+  /** Đường dẫn ô (data-field), xem Field. */
+  name?: string;
   value: string;
   onChange: (value: string) => void;
   maxLength: number;
@@ -163,6 +166,7 @@ export function AiTextareaField({
     <div className={className}>
       <TextAreaField
         label={label}
+        {...(name ? { name } : {})}
         value={value}
         onChange={onChange}
         maxLength={maxLength}

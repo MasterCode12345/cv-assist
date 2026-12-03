@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  COMMON_LANGUAGES,
   FLUENCY_LABELS,
   FLUENCY_LEVELS,
   LIMITS,
@@ -68,10 +69,10 @@ export function SkillsForm({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" data-list-section="skills">
       <SkillSuggestions cv={cv} onAdd={onSuggestAdd} onRemove={onSuggestRemove} />
       <div className="grid gap-3 sm:grid-cols-[1fr_200px_auto] sm:items-end">
-        <Field label="Tên kỹ năng" htmlFor={nameId} hint={error || undefined}>
+        <Field label="Tên kỹ năng" name="new" htmlFor={nameId} hint={error || undefined}>
           <Input
             id={nameId}
             value={name}
@@ -124,6 +125,7 @@ export function SkillsForm({
                   {group.map((skill) => (
                     <li
                       key={skill.id}
+                      data-list-item={items.indexOf(skill)}
                       className="flex items-center gap-1 rounded-full border bg-secondary py-0.5 pr-1 pl-3 text-sm"
                     >
                       {skill.name}
@@ -157,6 +159,7 @@ export function InterestsForm({
   return (
     <ChipInput
       label="Sở thích"
+      name="interests"
       values={items.map((i) => i.name)}
       onAdd={(name) => onChange([...items, createListItem('interests', { name })])}
       onRemove={(index) => onChange(items.filter((_, i) => i !== index))}
@@ -168,14 +171,6 @@ export function InterestsForm({
   );
 }
 
-const LANGUAGE_SUGGESTIONS = [
-  'Tiếng Anh',
-  'Tiếng Nhật',
-  'Tiếng Trung',
-  'Tiếng Hàn',
-  'Tiếng Pháp',
-  'Tiếng Đức',
-];
 const NO_FLUENCY = 'none';
 
 /** Khối "Ngoại ngữ" trong tab Kỹ năng: tên ngoại ngữ, trình độ (5 mức), chứng chỉ kèm điểm. */
@@ -187,11 +182,17 @@ export function LanguagesForm({
   onChange: (items: LanguageItem[]) => void;
 }) {
   const listId = useId();
+  const { language: cvLanguage } = useEditorCv();
+  const otherLanguage = cvLanguage === 'vi' ? 'en' : 'vi';
   const update = (id: string, patch: Partial<LanguageItem>) =>
     onChange(items.map((item) => (item.id === id ? { ...item, ...patch } : item)));
 
   return (
-    <section aria-labelledby={`${listId}-title`} className="space-y-3 border-t pt-5">
+    <section
+      aria-labelledby={`${listId}-title`}
+      data-list-section="languages"
+      className="space-y-3 border-t pt-5"
+    >
       <div>
         <h3 id={`${listId}-title`} className="font-semibold">
           Ngoại ngữ
@@ -201,28 +202,31 @@ export function LanguagesForm({
           tab Chứng chỉ.
         </p>
       </div>
+      {/* Gợi ý theo ngôn ngữ CV (kèm tên ở ngôn ngữ kia); vẫn gõ tự do được. Bản xem trước và PDF
+          tự đổi tên phổ biến theo ngôn ngữ CV (languageDisplayName). */}
       <datalist id={`${listId}-names`}>
-        {LANGUAGE_SUGGESTIONS.map((name) => (
-          <option key={name} value={name} />
+        {COMMON_LANGUAGES.map((l) => (
+          <option key={l.id} value={l.name[cvLanguage]} label={l.name[otherLanguage]} />
         ))}
       </datalist>
 
       {items.map((item, index) => (
         <div
           key={item.id}
+          data-list-item={index}
           className="grid gap-3 rounded-xl border bg-card p-3 sm:grid-cols-[1fr_170px_1fr_auto] sm:items-end"
         >
-          <Field label="Ngoại ngữ" htmlFor={`${item.id}-language`}>
+          <Field label="Ngoại ngữ" name="language" htmlFor={`${item.id}-language`}>
             <Input
               id={`${item.id}-language`}
               list={`${listId}-names`}
               value={item.language}
               maxLength={LIMITS.languageName}
-              placeholder="Tiếng Anh"
+              placeholder={COMMON_LANGUAGES[0]!.name[cvLanguage]}
               onChange={(event) => update(item.id, { language: event.target.value })}
             />
           </Field>
-          <Field label="Trình độ" htmlFor={`${item.id}-fluency`}>
+          <Field label="Trình độ" name="fluency" htmlFor={`${item.id}-fluency`}>
             <Select
               value={item.fluency ?? NO_FLUENCY}
               onValueChange={(value) =>
@@ -242,7 +246,7 @@ export function LanguagesForm({
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Chứng chỉ (nếu có)" htmlFor={`${item.id}-certificate`}>
+          <Field label="Chứng chỉ (nếu có)" name="certificate" htmlFor={`${item.id}-certificate`}>
             <Input
               id={`${item.id}-certificate`}
               value={item.certificate}

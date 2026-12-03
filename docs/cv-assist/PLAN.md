@@ -23,8 +23,8 @@
 - [x] Phase 1: nền tảng backend (provider, schema, prompts, bảng, rate limit, /skills, /improve-text) (xong 2026-12-03, commit `47d21e0`)
 - [x] Phase 2: AI hỗ trợ tạo CV (/draft, /summary, /rewrite-bullets và UI gợi ý) (xong 2026-12-03, commit `12f1faa`)
 - [x] Phase 2.1: sửa chất lượng nội dung AI theo smoke thật, vài điểm giao diện, đưa E2E vào repo (xong 2026-12-03, commit `78072d0`)
-- [x] Phase 3: Up CV có sẵn bằng LLM (/parse, fixtures, màn xem lại; lỗi a, b, c), kèm 4 sửa giao diện (xong 2026-12-03, chờ commit)
-- [ ] Phase 4: Kiểm tra CV và ngôn ngữ CV (/review, vi/en; lỗi d, e)
+- [x] Phase 3: Up CV có sẵn bằng LLM (/parse, fixtures, màn xem lại; lỗi a, b, c), kèm 4 sửa giao diện (xong 2026-12-03, commit `973942d`)
+- [x] Phase 4: Kiểm tra CV và ngôn ngữ CV (điểm bằng code, /review, công tắc vi/en; lỗi d, e), kèm 2 việc tồn đọng (xong 2026-12-03, chờ commit)
 - [ ] Phase 5: đo lường, eval, tài liệu bàn giao
 - [ ] Phase 6 (sau): so CV với JD
 
@@ -32,7 +32,8 @@
 
 | Việc | Sẽ làm ở | Ghi chú |
 |---|---|---|
-| Nền cột phụ ở hai mẫu 2 cột (Hiện đại, Sáng tạo) không kéo hết trang 2 khi CV dài hơn 1 trang | Phase 4 | Làm cùng phần kiểm tra bản in PDF. |
+| ~~Nền cột phụ ở hai mẫu 2 cột (Hiện đại, Sáng tạo) không kéo hết trang 2 khi CV dài hơn 1 trang~~ | **Xong ở Phase 4** | Khối nền `position: fixed` chỉ hiện khi in (Chrome vẽ lại ở mọi trang), nằm dưới nội dung. Mỗi trang in đều có lề trên/dưới (`box-decoration-break: clone`). Đã in PDF thật bằng Chrome và xem từng trang. |
+| ~~Màn xem lại khi tải CV: ngày sinh hiện `1998-02-14`, SĐT hiện `+84912345678`~~ | **Xong ở Phase 4** | Chỉ đổi cách hiển thị: ngày sinh dd/mm/yyyy, SĐT nhóm số như bản xem trước. Dữ liệu lưu giữ nguyên. |
 | Nâng lên ESLint 10 | Khi `eslint-config-next` hỗ trợ | Hiện bị chặn vì `eslint-plugin-react`, `eslint-plugin-import`, `eslint-plugin-jsx-a11y` còn khai báo peer ESLint ≤ 9. Kiểm tra lại đầu mỗi phase. |
 | ~~Thanh công cụ trình soạn bị tràn ở màn rộng khoảng 1000px~~ | **Xong ở Phase 2** | Mẫu CV và ngôn ngữ thu gọn; CV mẫu và "Up CV có sẵn" vào menu "⋯". Ở 1000px "Lưu bản nháp" và "Xuất PDF" cùng một hàng (kiểm bằng trình duyệt). |
 | ~~Dãy tab xuống 2–3 dòng~~ | **Xong ở Phase 2** | Một hàng cuộn ngang; tab vừa chọn tự cuộn vào tầm nhìn. Kiểm ở 1280px, 1000px và 390px. |
@@ -408,28 +409,44 @@ Lỗi trả về theo dạng `{ error: { code, message } }`. `message` viết b�
 7. **Nhận diện ngôn ngữ:** `detectLanguage(text)` dựa trên tỉ lệ chữ cái riêng của tiếng Việt và từ dừng phổ biến của mỗi ngôn ngữ. Khi không có lớp chữ thì dùng `detectedLanguage` do model trả. Ngôn ngữ nhận diện được đặt vào `cv.language`; người dùng vẫn đổi được ở màn xem lại.
 8. Kết quả cuối được validate bằng `CvSchema`. Trường nào không hợp lệ thì bỏ ra và ghi vào `warnings`. Ảnh đại diện không bóc tách; hiện warning "Vui lòng tải lại ảnh đại diện".
 
-### 4.10 Chấm điểm: /review (Phase 4)
+### 4.10 Kiểm tra CV: điểm bằng code và /review (Phase 4, đã làm)
 
-Phần chấm bằng code (`features/review/scoring.ts`) là hàm thuần, có test. Mỗi check có trọng số, điểm = tổng trọng số các check đạt / tổng trọng số × 100.
+**Điểm và các mục kiểm tra** do hàm thuần `reviewCv(cv, {now?})` trong `@cv-assist/cv-schema` tính (`src/review/`). Hàm chạy được trên trình duyệt, nên giao diện tính lại ngay khi người dùng gõ mà không tốn lượt; server dùng đúng hàm đó. Điểm 0–100 = trọng số các mục **đạt** / trọng số các mục **đang áp dụng** × 100 (làm tròn). Trọng số ghi rõ trong `REVIEW_WEIGHTS` (`review/rules.ts`), tổng bằng 100 (có test). **Không mục nào dùng tuổi, ngày sinh, giới tính hay ảnh** (có test: đổi các trường này thì điểm không đổi).
 
-| `id` | Điều kiện đạt |
-|---|---|
-| `sections.basics` | Có họ tên và chức danh. |
-| `sections.summary` | Có mục tiêu nghề nghiệp. |
-| `sections.experience` | Có ít nhất 1 kinh nghiệm. Nếu `yearsOfExperience = 0` thì có ít nhất 1 dự án hoặc hoạt động. |
-| `sections.education`, `sections.skills` | Có ít nhất 1 học vấn; có ít nhất 5 kỹ năng. |
-| `contact.email`, `contact.phone` | Email hợp lệ; SĐT Việt Nam hợp lệ sau khi chuẩn hóa về +84. |
-| `length.summary` | Độ dài trong khoảng hợp lý theo ngôn ngữ (ngưỡng đặt trong một file hằng số). |
-| `length.bullets` | Mỗi gạch ≤ 220 ký tự (khoảng 1–2 dòng); mỗi kinh nghiệm có ít nhất 2 gạch. |
-| `bullets.actionVerb` | Ít nhất 70% số gạch mở đầu bằng động từ hành động (danh sách vi/en). Các cụm yếu như "Tham gia", "Chịu trách nhiệm", "Responsible for" không được tính. |
-| `bullets.metrics` | Ít nhất 30% số gạch có số liệu (số, %, tiền). |
-| `bullets.placeholders` | Không còn placeholder `[…]` chưa điền **ở mọi trường**, không chỉ gạch đầu dòng (mục tiêu từ `/draft` cũng có `[tên công ty]`). Dùng `findPlaceholders(cv)` trong package (có từ Phase 3; nút "Xuất PDF" cũng dùng hàm này). Mỗi chỗ là một dòng `checks` có `field` riêng. |
-| `dates.consistent` | Ngày bắt đầu ≤ ngày kết thúc, không có ngày ở tương lai, mục `isCurrent` không có ngày kết thúc, các mục dùng cùng một độ chi tiết ngày. |
-| `text.clean` | Không có ký tự lỗi (PUA, U+FFFD, ▯). |
+| `id` | Điểm | Điều kiện đạt |
+|---|---|---|
+| `sections.name` | 6 | Có họ tên. |
+| `sections.contact` | 6 | Có email hoặc SĐT. |
+| `sections.summary` | 6 | Có mục tiêu nghề nghiệp. |
+| `sections.experience` | 8 | Có ít nhất 1 kinh nghiệm hoặc dự án (`yearsOfExperience = 0` thì tính cả hoạt động). |
+| `sections.education` | 5 | Có ít nhất 1 học vấn. |
+| `sections.skills` | 5 | Có ít nhất 5 kỹ năng. |
+| `contact.valid` | 6 | Email đúng định dạng, SĐT Việt Nam hợp lệ (chuẩn hóa về +84). *Không áp dụng* khi chưa có email lẫn SĐT (đã trừ ở `sections.contact`). |
+| `summary.length` | 6 | 2–4 câu và 20–130 từ (tách câu có xử lý chữ viết tắt và số thập phân). *Không áp dụng* khi chưa có mục tiêu. |
+| `bullets.actionVerb` | 10 | Ít nhất 70% số gạch mở đầu bằng động từ hành động (danh sách vi/en, `classifyBulletStart`). "Tham gia", "Chịu trách nhiệm", "Responsible for", "Helped"… không được tính. *Không áp dụng* khi chưa có gạch nào. |
+| `bullets.metrics` | 8 | Ít nhất 30% số gạch có số liệu (số, %, tiền). Placeholder `[X%]` không tính. *Không áp dụng* khi chưa có gạch nào. |
+| `bullets.length` | 4 | Mỗi gạch ≤ 220 ký tự; mỗi kinh nghiệm có ít nhất 2 gạch. *Không áp dụng* khi chưa có kinh nghiệm lẫn gạch đầu dòng. |
+| `dates.consistent` | 8 | Có ngày; ngày kết thúc sau ngày bắt đầu; không bắt đầu ở tương lai; không kết thúc ở tương lai (trừ học vấn); kinh nghiệm không có ngày kết thúc thì phải tick "đang làm"; các mục ghi cùng một kiểu (tháng/năm hoặc năm). *Không áp dụng* khi chưa có kinh nghiệm, học vấn hay mốc thời gian nào. |
+| `text.placeholders` | 8 | Không còn placeholder `[…]` ở **mọi trường** (`findPlaceholders`, cùng hàm với hộp thoại "Xuất PDF"). *Không áp dụng* khi CV chưa đủ nội dung (dưới 10 từ) và chưa có placeholder. |
+| `text.clean` | 4 | Không có ký tự lỗi (Private Use, U+FFFD, ▯, □). *Không áp dụng* như trên. |
+| `text.language` | 5 | Đoạn văn viết đúng ngôn ngữ CV (`clearTextLanguage`, chỉ kết luận khi rõ ràng). *Không áp dụng* như trên. |
+| `length.total` | 5 | Ước tính 0,5–2 trang A4 (`estimatePages`, hiệu chỉnh theo chiều cao in thật của 5 CV × 4 mẫu, sai khoảng 0,1 trang). *Không áp dụng* khi CV chưa đủ nội dung. |
 
-- Mỗi lỗi cụ thể là một dòng trong `checks` và có `field` riêng (ví dụ từng gạch không có động từ), để bấm vào là nhảy đúng ô. `message` viết bằng tiếng Việt, vì đó là chữ của giao diện.
-- Phần LLM nhận `toCompactCv(cv)` cùng danh sách check chưa đạt, rồi trả 3–5 góp ý `{message, field?, example?}`. `message` viết bằng tiếng Việt; `example` viết bằng ngôn ngữ CV (xem Q7).
-- Nếu phần LLM bị chặn vì hết lượt hoặc bị lỗi, response vẫn trả điểm và `checks` như thường, với `suggestions: []` và `aiStatus: "rate_limited" | "error"`.
+- Mỗi việc cần sửa là một `issues[]` có `field` riêng (ví dụ từng gạch không có động từ), tối đa 8 việc mỗi mục (`issueCount` = tổng số thật); bấm vào là nhảy đúng tab và ô. `message` viết bằng tiếng Việt (chữ của giao diện).
+- **Mục không áp dụng** (`applicable: false`, sửa sau khi duyệt Phase 4): chưa có gì để kiểm thì không tính vào điểm và không bị coi là trượt (`passed` luôn false, không có `issues`). 6 mục "Đủ các mục chính" luôn áp dụng, nên thiếu hẳn một phần chỉ bị trừ ở đó, không trừ thêm ở các mục chi tiết. Ví dụ: CV chưa có email lẫn SĐT chỉ mất điểm ở `sections.contact`.
+- **CV gần như trống** (`ready: false`: chưa có họ tên, mục tiêu hay mục nào khác): giao diện không hiện điểm (không có huy hiệu đỏ khi mới mở), panel ghi "Điền vài thông tin để xem điểm CV" kèm 3–5 việc nên làm trước (`reviewFirstSteps`, theo thứ tự các mục chính, bấm để tới ô). CV trống vẫn được 0 điểm nếu cần dùng con số.
+- `reviewGain(result, id)`: số điểm được cộng nếu sửa đạt một mục (giao diện ghi "+N điểm").
+- **`POST /api/cv-ai/review`** (1 lượt mỗi lần bấm "Nhận góp ý từ AI"):
+  - vào: `{cv}` (cả CV; ảnh bị bỏ trước khi dùng);
+  - server chạy `reviewCv`, rồi gửi cho model **CV đã bỏ thông tin cá nhân** (`renderReviewCv`: không có họ tên, ngày sinh, giới tính, email, SĐT, địa chỉ, ảnh, đường dẫn). Mỗi dòng có đường dẫn trường thật (`[work.0.highlights.1]`), kèm danh sách mục code đã thấy chưa đạt để model không lặp lại;
+  - model trả 3–5 góp ý `{field, message, example}`: lời góp ý bằng tiếng Việt, câu ví dụ bằng ngôn ngữ CV, chỉ dùng dữ kiện có trong CV, cần số thì dùng placeholder; **không chấm điểm**;
+  - code kiểm lại: `field` phải là dòng đã gửi (lùi về phần tử cha nếu chỉ số sai; trường cá nhân luôn bị bỏ); số không có trong CV ở câu ví dụ thành `[X%]`/`[X]`; câu ví dụ tự thêm bằng cấp hay loại nơi làm việc bị bỏ (giữ lời góp ý); tối đa 5;
+  - danh sách mục chưa đạt gửi kèm chỉ gồm các mục **đang áp dụng**;
+  - ra: `{requestId, score, ready, checks, suggestions[{field, section, message, example}], model, fallbackFrom}`.
+- **Khác plan:**
+  - Bỏ `aiStatus`. Điểm và `checks` không phụ thuộc API (giao diện tự tính bằng `reviewCv`), nên `/review` chỉ phục vụ phần góp ý của AI và dùng mã lỗi chuẩn (429 `RATE_LIMITED`, 502 `AI_OUTPUT_INVALID`…) như mọi endpoint AI. Không còn góp ý nào dùng được thì trả 502 và hoàn lượt. `score`/`checks` vẫn có trong response để phía server của vnejob dùng nếu cần.
+  - Request là `{cv}` đầy đủ thay cho `CvCompact`: server cần đúng chỉ số phần tử để trả `field`; phần gửi cho model vẫn đã bỏ thông tin cá nhân.
+  - Tên các mục đổi cho rõ: `sections.basics` → `sections.name` + `sections.contact`; `contact.email`/`contact.phone` → `contact.valid`; `length.summary` → `summary.length`; `length.bullets` → `bullets.length`; `bullets.placeholders` → `text.placeholders`; thêm `text.language` và `length.total`.
 
 ### 4.11 OpenAPI
 
@@ -493,7 +510,7 @@ Các component này chỉ phụ thuộc vào shadcn/ui, `@cv-assist/cv-schema` v
 | `DraftSuggestionsStep` | Bước đầu sau "Tiếp tục với AI": chọn chức danh (radio), 1 trong 2–3 phương án mục tiêu, các chip kỹ năng, các chứng chỉ (checkbox). Hai nút "Áp dụng lựa chọn" và "Bỏ qua". |
 | `ParseUpload` | Dòng xin đồng ý (placeholder, chờ pháp lý duyệt) phải được tick mới cho chọn file. Có trạng thái đang tải và đang phân tích. |
 | `ParseReviewDialog` | So sánh dữ liệu hiện có với dữ liệu mới theo từng mục. Chọn "Ghi đè toàn bộ" hoặc "Gộp" (danh sách thì thêm mục mới, bỏ mục trùng; trường đơn thì chọn từng trường). Trường chưa chắc tô vàng kèm lý do và mặc định không được chọn. Hiện ngôn ngữ nhận diện được. |
-| `CvReviewPanel` | Nằm trong tab Xem trước: điểm, danh sách việc cần sửa, góp ý của AI. Bấm một việc gọi `onNavigate(field)`; trình soạn chuyển tab, cuộn tới và focus ô đó, kèm viền sáng 2 giây. |
+| `CvReviewPanel` | Điểm, danh sách việc cần sửa, góp ý của AI. Bấm một việc gọi `onJump(field)`; trình soạn chuyển tab, cuộn tới và focus ô đó, kèm viền sáng 2 giây. **Thực tế (Phase 4):** ở khung bên phải trên màn rộng, trong tab Xem trước trên màn hẹp; trạng thái góp ý AI giữ ở `useAiReview` của trình soạn. |
 
 **Quy tắc chung:** AI không bao giờ ghi trực tiếp vào state của CV. Mọi thay đổi chỉ đi qua nút Dùng (hoặc thêm chip), và luôn hoàn tác được. Bấm Dùng hoặc Bỏ đều gửi `/feedback`.
 
@@ -853,20 +870,45 @@ Cổng kiểm tra cuối mỗi phase: `npm run db:up && npm run check` phải qu
   - nút Hoàn tác của thanh "Đã dùng gợi ý", trạng thái lưu ở 390px.
 - **Eval thật** (2026-12-03, gemini-3.5-flash-lite, 8 lượt, 0 lỗi, không chuyển model, token vào 8907 / ra 6619, 2430–5423 ms mỗi file): **205/208 (99%)**.
   - 100%: họ tên, email, SĐT, ngày sinh, chức danh, mục tiêu, ngôn ngữ, chứng chỉ, ngoại ngữ, sở thích, học vấn, kinh nghiệm (vị trí, ngày, số gạch), cờ "chưa chắc" của ảnh chụp, và mọi chuỗi `mustNotContain` (không còn "Sanitizer and gmail.com", icon PUA, "▯", câu bị ngắt dòng, dấu vết câu chèn lệnh).
-  - **Địa chỉ 6/8:** `en-1cot-data-analyst` và `en-anh-chup` thiếu "Ho Chi Minh City". Nhiều khả năng model đưa phần này vào `location.city` (chưa kiểm). Bộ chấm nay so địa chỉ ghép với thành phố và in thành phố ra, nhưng chưa chạy lại để tiết kiệm lượt.
-  - **Kỹ năng 7/8:** `vi-1cot-ke-toan`, model chép nguyên "Phần mềm MISA SME", "Excel nâng cao (Pivot, VLOOKUP)" như trong CV. Bộ chấm nay so mờ theo kiểu chứa nhau (cũng chưa chạy lại).
+  - **Địa chỉ 6/8:** `en-1cot-data-analyst` và `en-anh-chup` thiếu "Ho Chi Minh City". Bộ chấm nay so địa chỉ ghép với tỉnh/thành phố.
+  - **Kỹ năng 7/8:** `vi-1cot-ke-toan`, model chép nguyên "Phần mềm MISA SME", "Excel nâng cao (Pivot, VLOOKUP)" như trong CV. Bộ chấm nay so mờ theo kiểu chứa nhau.
+  - **Chạy lại 3 file trên với bộ chấm đã sửa** (đầu Phase 4, 3 lượt, 0 lỗi, token vào 3504 / ra 2420, 3464–11446 ms): **75/75**, địa chỉ 3/3, kỹ năng 3/3. Model tách tỉnh/thành không ổn định giữa các file:
+    - `vi-1cot-ke-toan`: tách đúng (địa chỉ không có tỉnh/thành, ô Tỉnh/Thành phố có);
+    - `en-1cot-data-analyst`: "Ho Chi Minh City" ở **cả** ô Địa chỉ lẫn ô Tỉnh/Thành phố, nên bản xem trước hiện hai lần;
+    - `en-anh-chup`: ô Tỉnh/Thành phố trống, địa chỉ giữ nguyên.
+  - Phase 4 sửa bằng code: `/parse` bỏ phần cuối địa chỉ trùng tỉnh/thành đã có ô riêng (`stripTrailingCity`, so không dấu, bỏ tiền tố "TP."/hậu tố "City"); bản xem trước dùng `formatAddress` nên dữ liệu cũ cũng không còn hiện hai lần.
 - **Smoke thật** (2026-12-03, `--only=draft`, prompt 2026-12-03.4, 1 lượt, 8195 ms): đạt cả 5 kiểm tra, có kiểm tra mới "không tự thêm loại nơi làm việc". Code không phải bỏ phương án nào.
   - **Còn thấy:** một phương án có "tại các doanh nghiệp năng động". Đây là tính từ chung chung, không phải loại hay quy mô nơi làm việc, nên lớp chặn để qua.
 
 ### Phase 4: Kiểm tra CV và ngôn ngữ CV (lỗi d, e)
 
-- [ ] `/review`: phần chấm bằng code (§4.10), phần góp ý của LLM, và `aiStatus` khi phần LLM bị chặn hoặc lỗi.
-  - **Bắt buộc có check "không còn placeholder"** (`bullets.placeholders`): dùng `findPlaceholders(cv)` và quét mọi trường. Bấm vào thì nhảy tới đúng ô, giống hộp thoại trước khi xuất PDF (`jumpToPlaceholder` trong `cv-editor.tsx`).
-- [ ] `CvReviewPanel` trong tab Xem trước; bấm một việc là nhảy tới đúng tab và ô cần sửa.
-- [ ] Công tắc "Ngôn ngữ CV: Tiếng Việt | English" ở trình soạn. Công tắc này đổi tiêu đề mục, định dạng ngày và SĐT trong bản xem trước và trang in PDF, đồng thời mọi request AI gửi theo `cv.language`. Nội dung đã viết không tự dịch; giao diện nhắc người dùng dịch từng ô bằng menu Cải thiện.
-- [ ] Kiểm lại lỗi d (tên tab "Chứng chỉ") và lỗi e (CV tiếng Anh có tiêu đề tiếng Anh). Ghi cách sửa phía vnejob vào `INTEGRATION.md`.
-- **Test:** từng check của bộ chấm điểm với CV mẫu tốt và CV mẫu lỗi; danh sách động từ vi/en; ngày tháng không nhất quán; điểm tính đúng; `/review` vẫn trả điểm khi phần LLM lỗi.
-- **Tự kiểm tra:** mở fixture `en-1cot-data-analyst` qua Up CV. Tiêu đề phải hiện tiếng Anh. Chạy Kiểm tra CV, bấm từng việc cần sửa để xem có nhảy đúng ô không.
+- [x] Bộ kiểm tra bằng code trong package (§4.10): `reviewCv`, `REVIEW_WEIGHTS`, `REVIEW_THRESHOLDS`, `classifyBulletStart`, `countSentences`, `clearTextLanguage`, `estimatePages`; `describeFieldPath` (tên dễ hiểu của đường dẫn trường, dùng chung với hộp thoại placeholder); `forEachTextField` (dùng chung với `findPlaceholders`); `formatAddress`.
+- [x] `/review` (§4.10): prompt `review.prompt.ts`, `PROMPT_VERSION` 2026-12-03.5 (2026-12-04.1 sau bốn chỉnh sửa bên dưới: chỉ gửi model các mục đang áp dụng); lớp kiểm góp ý bằng code; mock provider trả cố ý một số bịa và hai góp ý trỏ sai chỗ; OpenAPI; smoke `--only=review`. Thời gian chờ 35 giây, model dự phòng 25 giây (smoke thật mất 10 và 22,5 giây).
+- [x] `CvReviewPanel` (`components/cv-ai/cv-review-panel.tsx`):
+  - điểm, thanh màu, "Cần sửa" (mỗi mục kèm số điểm được cộng khi đạt và các việc cần sửa), "Đã đạt" (thu gọn);
+  - "Góp ý từ AI": nút "Nhận góp ý từ AI" (1 lượt, ghi số lượt còn lại), Dừng, lỗi kèm Thử lại; mỗi góp ý có vị trí, lời góp ý, câu ví dụ (tô vàng placeholder), "Tới ô này" (gửi `/feedback` dùng) và "Bỏ qua" (gửi không dùng); sửa CV sau khi có góp ý thì nhắc "CV đã thay đổi sau lần góp ý này";
+  - nút "Kiểm tra CV" kèm điểm trên thanh công cụ. Màn ≥ 1024px: panel ở khung bên phải (chuyển qua lại với "Xem trước trực tiếp"), vẫn hiện khi đổi tab nên vừa sửa vừa thấy điểm đổi. Màn hẹp: mở tab Xem trước, panel nằm trên bản xem trước. Tab Xem trước cũng có nút "Kiểm tra CV".
+  - Điểm tính lại khi gõ (`useDeferredValue`, không làm chậm ô đang gõ).
+- [x] Nhảy tới ô dùng chung (`components/editor/jump-to-field.ts`), thay cho cách tìm theo nội dung của Phase 3: các ô có `data-field`, khối danh sách có `data-list-section`, phần tử có `data-list-item`. Ô gạch đầu dòng chọn sẵn đúng dòng; placeholder được chọn sẵn; ô được viền sáng 2 giây. Hộp thoại "CV còn N chỗ cần điền" dùng cùng cơ chế.
+- [x] Công tắc ngôn ngữ CV ("CV: Tiếng Việt | English") thay cho nhãn tĩnh trên thanh công cụ: đổi tiêu đề mục, định dạng ngày và SĐT ở bản xem trước và PDF; mọi request AI theo `cv.language`; toast nhắc nội dung không tự dịch (dùng "Cải thiện → Dịch"), có Hoàn tác. Mục `text.language` của Kiểm tra CV chỉ ra các đoạn còn viết bằng ngôn ngữ cũ.
+- [x] Kiểm lại lỗi d (tab "Chứng chỉ" lấy từ `EDITOR_TABS`) và lỗi e (CV tiếng Anh có tiêu đề tiếng Anh, E2E bước 8d); ghi chú phía vnejob ở `INTEGRATION.md` §6.
+- [x] Việc tồn đọng: nền cột bên khi in trang 2; ngày sinh và SĐT ở màn xem lại (xem bảng "Việc tồn đọng").
+- [x] Từ kết quả eval đầu phase: `/parse` không để tỉnh/thành lặp ở cuối địa chỉ (`stripTrailingCity`); bản xem trước dùng `formatAddress`.
+- [x] **Bốn chỉnh sửa sau khi duyệt** (2026-12-04):
+  1. Liên hệ: chưa có email lẫn SĐT chỉ trừ 6 điểm (`sections.contact`); `contact.valid` không áp dụng.
+  2. CV trống/mới tạo: các mục phụ thuộc nội dung không áp dụng khi chưa có gì để kiểm; điểm tính trên tổng trọng số các mục đang áp dụng (`applicable`, `issueCount`, `ready`, `reviewFirstSteps`, `reviewGain`). CV chưa có nội dung đáng kể: thanh công cụ không hiện huy hiệu điểm, panel hiện "Điền vài thông tin để xem điểm CV" và 3–5 việc nên làm trước. Panel có thêm nhóm "Chưa kiểm" (thu gọn); "+N điểm" tính theo trọng số đang áp dụng.
+  3. Tên ngoại ngữ theo ngôn ngữ CV: `COMMON_LANGUAGES` (12 ngoại ngữ, tên vi/en), `findCommonLanguage`, `languageDisplayName`. Ô Ngoại ngữ gợi ý theo ngôn ngữ CV (kèm tên ở ngôn ngữ kia), vẫn gõ tự do. Bản xem trước/PDF và màn xem lại khi tải CV đổi tên phổ biến theo ngôn ngữ CV ("Tiếng Anh", "Anh", "English" → "English" ở CV tiếng Anh); tên gõ tự do giữ nguyên. Dữ liệu cũ không cần chuyển đổi. `addLanguageCertificate` dùng chung bảng này.
+  4. Thẻ "Cần sửa" chỉ hiện 2 chỗ đầu, kèm nút "Xem thêm N chỗ" / "Thu gọn".
+- **Test** (`npm run check`: package 275, api unit 243, tích hợp 12):
+  - từng mục kiểm tra (đạt và không đạt), tổng trọng số = 100, CV tốt được 100, CV trống được 0, ngày sinh/giới tính/ảnh không đổi điểm, CV mẫu chỉ thiếu ở mục placeholder;
+  - động từ vi/en và cụm yếu; tách câu; ngôn ngữ đoạn văn; ước tính số trang; ngày tháng (kết thúc trước bắt đầu, tương lai, thiếu, khác kiểu);
+  - `/review`: điểm giống `reviewCv`; bỏ góp ý trỏ vào email hay phần tử không có; số bịa thành `[X%]`; câu ví dụ tự thêm "Thạc sĩ" bị bỏ; số năm kinh nghiệm của định hướng không bị coi là số bịa; prompt không có họ tên, email, SĐT, ngày sinh, địa chỉ, ảnh; không còn góp ý → 502, hoàn lượt; body sai → 400, không trừ lượt; log không có nội dung CV;
+  - `describeFieldPath`, `formatAddress`, `stripTrailingCity`.
+- **E2E** (`npm run e2e`, provider giả): **107 kiểm tra đạt**, 0 lỗi và 0 cảnh báo console. Thêm các bước 8b–8e và 10b (xem README) và kiểm ngày sinh/SĐT ở màn xem lại; sau bốn chỉnh sửa thêm bước 0 (CV trống: không huy hiệu điểm, 3–5 việc nên làm trước, mục chưa có gì để kiểm nằm ở "Chưa kiểm"), "Xem thêm N chỗ" ở 8b, "English – Intermediate" ở 8d, gợi ý ô Ngoại ngữ ở bước 6.
+- **Smoke thật** (2026-12-03, `--only=review`, gemini-3.5-flash-lite, CV giả "Nhân viên kinh doanh B2B" có nhiều điểm yếu, điểm code 67/100):
+  - Lần 1 (9982 ms, token vào 1303 / ra 349): 4 góp ý, đạt 6/7 kiểm tra. Kiểm tra "số mới" báo nhầm chữ số trong "B2B"; đồng thời lộ ra lỗi thật: dòng định hướng (ngành, chuyên môn, số năm) chưa nằm trong nguồn số liệu cho phép, nên "2 năm kinh nghiệm" sẽ bị thay bằng `[X]`. Đã sửa cả hai, có test.
+  - Lần 2 (22477 ms, token vào 1303 / ra 433): **5 góp ý, đạt 7/7**: đúng ô, không trỏ vào thông tin cá nhân, không có số ngoài CV (dùng `[X%]`, `[số lượng]`, `[số khách hàng]`), lời góp ý tiếng Việt, câu ví dụ tiếng Việt, không chấm điểm, không nhắc thông tin cá nhân. Code không phải sửa gì.
+- **Tự kiểm tra:** xem README, mục "Kiểm tra trên trình duyệt".
 
 ### Phase 5: đo lường, eval, tài liệu bàn giao
 

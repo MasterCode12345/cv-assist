@@ -7,10 +7,12 @@ import {
   ImproveTextResponseSchema,
   PARSE_FORM_FIELDS,
   ParseResponseSchema,
+  ReviewResponseSchema,
   RewriteBulletsResponseSchema,
   SkillsResponseSchema,
   SummaryStreamEventSchema,
   type AiDraftRequest,
+  type Cv,
   type ErrorCode,
   type ImproveTextRequest,
   type ParseResponse,
@@ -122,6 +124,17 @@ export function createCvAiClient(options: CvAiClientOptions = {}) {
       postJson('/cv-ai/skills', input, SkillsResponseSchema, signal),
     improveText: (input: ImproveTextRequest, signal?: AbortSignal) =>
       postJson('/cv-ai/improve-text', input, ImproveTextResponseSchema, signal),
+    /**
+     * "Nhận góp ý từ AI": điểm + các mục kiểm tra (bằng code, giống `reviewCv`) và 3–5 góp ý.
+     * Một lần gọi = một lượt. Ảnh không dùng để chấm nên không gửi đi.
+     */
+    review: (cv: Cv, signal?: AbortSignal) =>
+      postJson(
+        '/cv-ai/review',
+        { cv: { ...cv, basics: { ...cv.basics, image: '' } } },
+        ReviewResponseSchema,
+        signal,
+      ),
     rewriteBullets: (
       input: Omit<RewriteBulletsRequest, 'title' | 'organization'> & {
         title?: string;

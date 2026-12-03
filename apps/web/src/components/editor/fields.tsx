@@ -18,6 +18,7 @@ import { PlaceholderMarks } from './placeholder-marks';
 
 export function Field({
   label,
+  name,
   htmlFor,
   hint,
   aside,
@@ -25,6 +26,11 @@ export function Field({
   children,
 }: {
   label: string;
+  /**
+   * Đường dẫn của ô trong mục/phần tử chứa nó ("position", "location.address", "highlights"…),
+   * ghi vào `data-field` để "Kiểm tra CV" và "Xuất PDF" nhảy tới đúng ô (xem jump-to-field.ts).
+   */
+  name?: string;
   htmlFor?: string;
   hint?: ReactNode;
   /** Nội dung bên phải nhãn: bộ đếm ký tự, nút AI (Phase 2)… */
@@ -33,7 +39,7 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <div className={cn('space-y-1.5', className)}>
+    <div className={cn('space-y-1.5', className)} data-field={name}>
       {/* flex-wrap: trên màn hẹp, nút AI và bộ đếm xuống dòng thay vì ép nhãn vỡ thành nhiều dòng. */}
       <div className="flex min-h-5 flex-wrap items-end justify-between gap-x-2 gap-y-1">
         <Label htmlFor={htmlFor}>{label}</Label>
@@ -60,6 +66,7 @@ function Counter({ value, max }: { value: number; max: number }) {
 
 export function TextField({
   label,
+  name,
   value,
   onChange,
   maxLength,
@@ -70,6 +77,7 @@ export function TextField({
   className,
 }: {
   label: string;
+  name?: string;
   value: string;
   onChange: (value: string) => void;
   maxLength: number;
@@ -82,7 +90,7 @@ export function TextField({
   const id = useId();
   const ref = useRef<HTMLInputElement>(null);
   return (
-    <Field label={label} htmlFor={id} hint={hint} className={className}>
+    <Field label={label} name={name} htmlFor={id} hint={hint} className={className}>
       <div className="relative">
         <Input
           ref={ref}
@@ -102,6 +110,7 @@ export function TextField({
 
 export function TextAreaField({
   label,
+  name,
   value,
   onChange,
   maxLength,
@@ -112,6 +121,7 @@ export function TextAreaField({
   aside,
 }: {
   label: string;
+  name?: string;
   value: string;
   onChange: (value: string) => void;
   maxLength: number;
@@ -126,6 +136,7 @@ export function TextAreaField({
   return (
     <Field
       label={label}
+      name={name}
       htmlFor={id}
       hint={hint}
       className={className}
@@ -158,6 +169,7 @@ export function TextAreaField({
  */
 export function HighlightsField({
   label,
+  name,
   value,
   onChange,
   placeholder,
@@ -165,6 +177,7 @@ export function HighlightsField({
   aside,
 }: {
   label: string;
+  name?: string;
   value: readonly string[];
   onChange: (value: string[]) => void;
   placeholder?: string;
@@ -179,6 +192,7 @@ export function HighlightsField({
   return (
     <Field
       label={label}
+      name={name}
       htmlFor={id}
       className={className}
       hint={`Mỗi dòng là một gạch đầu dòng, tối đa ${LIMITS.highlightsPerItem} dòng, mỗi dòng ${LIMITS.highlight} ký tự.`}
@@ -223,12 +237,14 @@ function yearOptions(): string[] {
 /** Chọn tháng/năm → PartialDate ("YYYY" hoặc "YYYY-MM"; '' nếu chưa chọn năm). */
 export function MonthYearField({
   label,
+  name,
   value,
   onChange,
   disabled = false,
   className,
 }: {
   label: string;
+  name?: string;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
@@ -240,7 +256,7 @@ export function MonthYearField({
     onChange(nextYear ? (nextMonth ? `${nextYear}-${nextMonth}` : nextYear) : '');
 
   return (
-    <Field label={label} htmlFor={`${id}-month`} className={className}>
+    <Field label={label} name={name} htmlFor={`${id}-month`} className={className}>
       <div className="grid grid-cols-[1fr_1.2fr] gap-2">
         <Select
           value={month || NONE}
@@ -302,11 +318,13 @@ export function DateRangeFields({
       <div className="grid gap-4 sm:grid-cols-2">
         <MonthYearField
           label="Từ"
+          name="startDate"
           value={value.startDate}
           onChange={(startDate) => onChange({ startDate })}
         />
         <MonthYearField
           label="Đến"
+          name="endDate"
           value={value.isCurrent ? '' : value.endDate}
           onChange={(endDate) => onChange({ endDate })}
           disabled={value.isCurrent}

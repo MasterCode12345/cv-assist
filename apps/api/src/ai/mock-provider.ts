@@ -48,6 +48,46 @@ function mockJson(prompt: string): unknown {
   // /parse: CV mẫu có cố ý ba lỗi a, b, c (xem mock-parse.ts)
   if (prompt.includes('You extract the content of an existing CV')) return MOCK_PARSED_CV;
 
+  // /review: cố ý có một số bịa (25%), một góp ý trỏ vào email (thông tin cá nhân) và một góp ý
+  // trỏ vào trường không có, để thấy code đổi số thành [X%] và bỏ hai góp ý kia
+  if (prompt.includes('Review the CV in <user_data>')) {
+    const paths = [...data.matchAll(/^\[([\w.]+)\] /gm)].map((m) => m[1] ?? '');
+    const bullet = paths.find((p) => /\.highlights\.\d+$/.test(p));
+    const suggestions = [
+      bullet && {
+        field: bullet,
+        message: 'Gạch này mới nêu việc đã làm, chưa có kết quả. Hãy thêm kết quả đo được.',
+        example: en
+          ? 'Optimised the weekly reporting process, cutting preparation time by 25%'
+          : 'Tối ưu quy trình làm báo cáo tuần, giảm 25% thời gian chuẩn bị',
+      },
+      paths.includes('basics.summary') && {
+        field: 'basics.summary',
+        message:
+          'Mục tiêu nghề nghiệp còn chung chung. Hãy nêu rõ vị trí muốn ứng tuyển và thế mạnh nổi bật nhất.',
+        example: en
+          ? 'Specialist with hands-on experience in [key area], aiming for a [target role] position.'
+          : 'Nhân sự có kinh nghiệm thực tế về [lĩnh vực chính], mong muốn ứng tuyển vị trí [vị trí mục tiêu].',
+      },
+      {
+        field: 'basics.email',
+        message: 'Nên dùng email có họ tên để chuyên nghiệp hơn.',
+        example: '',
+      },
+      {
+        field: 'work.9.highlights.0',
+        message: 'Góp ý cho một kinh nghiệm không có trong CV.',
+        example: '',
+      },
+      {
+        field: 'skills',
+        message:
+          'Nếu bạn đã dùng công cụ quản lý công việc (Jira, Trello…), hãy thêm vào mục Kỹ năng.',
+        example: '',
+      },
+    ].filter(Boolean);
+    return { suggestions };
+  }
   if (prompt.includes('career objective drafts')) {
     return {
       titles: en

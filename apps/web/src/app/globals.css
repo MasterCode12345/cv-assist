@@ -151,3 +151,26 @@
     opacity: 0.6;
   }
 }
+
+/* "Tới ô này" (Kiểm tra CV, Xuất PDF): viền sáng quanh ô vừa nhảy tới trong 2 giây. */
+@keyframes field-flash {
+  0%,
+  70% {
+    outline-color: var(--brand);
+  }
+  100% {
+    outline-color: transparent;
+  }
+}
+[data-flash] {
+  border-radius: 0.5rem;
+  outline: 2px solid transparent;
+  outline-offset: 4px;
+  animation: field-flash 2s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-flash] {
+    animation: none;
+    outline-color: var(--brand);
+  }
+}

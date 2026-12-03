@@ -51,6 +51,7 @@ export function PersonalForm({
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <TextField
+        name="name"
         label="Họ và tên"
         value={basics.name}
         onChange={(name) => onChange({ name })}
@@ -59,6 +60,7 @@ export function PersonalForm({
         placeholder="Nguyễn Văn A"
       />
       <TextField
+        name="label"
         label="Chức danh"
         value={basics.label}
         onChange={(label) => onChange({ label })}
@@ -66,6 +68,7 @@ export function PersonalForm({
         placeholder="Ví dụ: Kế toán tổng hợp"
       />
       <TextField
+        name="dateOfBirth"
         label="Ngày sinh"
         type="date"
         value={basics.dateOfBirth}
@@ -73,7 +76,12 @@ export function PersonalForm({
         maxLength={10}
         hint="Không bắt buộc. Không dùng để đánh giá CV."
       />
-      <Field label="Giới tính" htmlFor={genderId} hint="Không bắt buộc. Không dùng để đánh giá CV.">
+      <Field
+        label="Giới tính"
+        name="gender"
+        htmlFor={genderId}
+        hint="Không bắt buộc. Không dùng để đánh giá CV."
+      >
         <Select
           value={basics.gender ?? NO_GENDER}
           onValueChange={(value) =>
@@ -94,6 +102,7 @@ export function PersonalForm({
         </Select>
       </Field>
       <TextField
+        name="email"
         label="Email"
         type="email"
         value={basics.email}
@@ -103,6 +112,7 @@ export function PersonalForm({
         placeholder="ten@example.com"
       />
       <TextField
+        name="phone"
         label="Số điện thoại"
         type="tel"
         value={basics.phone}
@@ -112,6 +122,7 @@ export function PersonalForm({
         placeholder="0912 345 678"
       />
       <TextField
+        name="location.address"
         label="Địa chỉ"
         value={basics.location.address}
         onChange={(address) => onChange({ location: { ...basics.location, address } })}
@@ -120,6 +131,7 @@ export function PersonalForm({
         placeholder="Số nhà, đường, phường/xã"
       />
       <TextField
+        name="location.city"
         label="Tỉnh / Thành phố"
         value={basics.location.city}
         onChange={(city) => onChange({ location: { ...basics.location, city } })}
@@ -127,7 +139,7 @@ export function PersonalForm({
         placeholder="Hà Nội"
       />
 
-      <Field label="Ảnh đại diện" className="sm:col-span-2">
+      <Field label="Ảnh đại diện" name="image" className="sm:col-span-2">
         <div className="flex items-center gap-4">
           {basics.image ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -164,6 +176,7 @@ export function PersonalForm({
       </Field>
 
       <AiTextareaField
+        name="summary"
         label="Mục tiêu nghề nghiệp"
         value={basics.summary}
         onChange={(summary) => onChange({ summary })}

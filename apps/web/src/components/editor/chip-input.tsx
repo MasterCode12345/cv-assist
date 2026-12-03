@@ -9,6 +9,7 @@ import { Field } from './fields';
 /** Nhập danh sách ngắn dạng chip: gõ rồi nhấn Enter hoặc dấu phẩy để thêm. */
 export function ChipInput({
   label,
+  name,
   values,
   onAdd,
   onRemove,
@@ -19,6 +20,7 @@ export function ChipInput({
   className,
 }: {
   label: string;
+  name?: string;
   values: readonly string[];
   onAdd: (value: string) => void;
   onRemove: (index: number) => void;
@@ -49,7 +51,7 @@ export function ChipInput({
   }
 
   return (
-    <Field label={label} htmlFor={id} hint={error || hint} className={className}>
+    <Field label={label} name={name} htmlFor={id} hint={error || hint} className={className}>
       <div className="flex gap-2">
         <Input
           id={id}

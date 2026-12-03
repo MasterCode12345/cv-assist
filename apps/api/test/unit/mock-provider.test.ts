@@ -3,12 +3,13 @@ import {
   IMPROVE_ACTIONS,
   ImproveTextResponseSchema,
   ParseResponseSchema,
+  ReviewResponseSchema,
   RewriteBulletsResponseSchema,
   SkillsResponseSchema,
   SummaryStreamEventSchema,
   toCompactCv,
 } from '@cv-assist/cv-schema';
-import { SAMPLE_CV_EN } from '@cv-assist/cv-schema/samples';
+import { SAMPLE_CV_EN, SAMPLE_CV_VI } from '@cv-assist/cv-schema/samples';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { createAiGateway } from '../../src/ai/gateway.js';
@@ -120,6 +121,18 @@ describe('provider giả lập (mock)', () => {
       expect(events[0]).toMatchObject({ type: 'start', model: 'mock-main' });
       expect(events.at(-1)).toMatchObject({ type: 'done' });
       expect(events.filter((e) => e.type === 'delta').length).toBeGreaterThan(5);
+
+      // /review: mock cố ý bịa "25%", trỏ vào email và vào kinh nghiệm không có
+      const review = ReviewResponseSchema.parse(
+        await (await postJson(baseUrl, '/api/cv-ai/review', { cv: SAMPLE_CV_VI })).json(),
+      );
+      expect(review.suggestions.map((s) => s.field)).toEqual([
+        'work.0.highlights.0',
+        'basics.summary',
+        'skills',
+      ]);
+      expect(review.suggestions[0]!.example).toContain('[X%]');
+      expect(JSON.stringify(review.suggestions)).not.toContain('25%');
 
       // /parse: mock cố ý trả đủ ba lỗi a, b, c; lớp xử lý bằng code phải sửa hết
       const parsed = ParseResponseSchema.parse(

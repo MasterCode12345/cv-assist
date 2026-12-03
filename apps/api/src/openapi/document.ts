@@ -18,6 +18,8 @@ import {
   ImproveTextResponseSchema,
   PARSE_LIMITS,
   ParseResponseSchema,
+  ReviewRequestSchema,
+  ReviewResponseSchema,
   SkillsRequestSchema,
   SkillsResponseSchema,
   UserIdSchema,
@@ -181,6 +183,27 @@ export function buildOpenApiDocument(): ReturnType<typeof createDocument> {
               description: 'Các gạch đầu dòng đề xuất.',
               headers: aiResponseHeaders,
               content: json(RewriteBulletsResponseSchema),
+            },
+            ...aiErrors,
+          },
+        },
+      },
+      '/api/cv-ai/review': {
+        post: {
+          summary: 'Kiểm tra CV: điểm (bằng code) và 3–5 góp ý của AI',
+          description: [
+            'Điểm 0–100 và các mục kiểm tra (`checks`) tính bằng code, giống hệt hàm `reviewCv(cv)` trong @cv-assist/cv-schema (giao diện nên tự chạy hàm này khi người dùng gõ, không tốn lượt).',
+            'Endpoint này chỉ gọi khi người dùng bấm "Nhận góp ý từ AI": một lần gọi = một lượt.',
+            'AI không chấm điểm. Model chỉ nhận CV đã bỏ họ tên, ngày sinh, giới tính, email, SĐT, địa chỉ, ảnh và đường dẫn.',
+            'Lớp kiểm bằng code: `field` phải là một dòng có trong CV (góp ý trỏ sai chỗ bị bỏ); số liệu không có trong CV ở câu ví dụ thành [X%] / [X]; câu ví dụ tự thêm bằng cấp hay loại nơi làm việc bị bỏ.',
+          ].join(' '),
+          requestParams: { header: userHeader },
+          requestBody: { content: json(ReviewRequestSchema) },
+          responses: {
+            '200': {
+              description: 'Điểm, các mục kiểm tra và góp ý của AI.',
+              headers: aiResponseHeaders,
+              content: json(ReviewResponseSchema),
             },
             ...aiErrors,
           },

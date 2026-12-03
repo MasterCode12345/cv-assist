@@ -1,6 +1,7 @@
 import { ParseResponseSchema, type ParseResponse } from '@cv-assist/cv-schema';
 import { describe, expect, it } from 'vitest';
 import { MOCK_PARSED_CV } from '../../src/ai/mock-parse.js';
+import { stripTrailingCity } from '../../src/features/parse/postprocess.js';
 import type { ParsedCvLlm } from '../../src/prompts/parse.prompt.js';
 import { createAiTestContext, withServer } from '../helpers/app.js';
 import { expected, fixture, postParse } from '../helpers/files.js';
@@ -130,5 +131,37 @@ describe('lỗi c: mục tiêu nghề nghiệp bị ngắt giữa câu', () => {
     });
     expect(body.detectedLanguage).toBe('en');
     expect(body.cv.basics.summary).toBe(answer.basics.summary);
+  });
+});
+
+describe('tỉnh/thành bị chép vào cả ô Địa chỉ (eval VIỆC 2, en-1cot-data-analyst)', () => {
+  it.each([
+    [
+      '45 Nguyen Hue Street, District 1, Ho Chi Minh City',
+      'Ho Chi Minh City',
+      '45 Nguyen Hue Street, District 1',
+    ],
+    ['123 Lê Lợi, Quận 1, TP. Hồ Chí Minh', 'Hồ Chí Minh', '123 Lê Lợi, Quận 1'],
+    ['Số 8 Hai Bà Trưng, Hoàn Kiếm, Ha Noi', 'Hà Nội', 'Số 8 Hai Bà Trưng, Hoàn Kiếm'],
+    ['Số 8 Hai Bà Trưng, Hoàn Kiếm, Hà Nội', '', 'Số 8 Hai Bà Trưng, Hoàn Kiếm, Hà Nội'],
+    ['Hà Nội', 'Hà Nội', 'Hà Nội'],
+    ['District 7, Ho Chi Minh City', 'Da Nang', 'District 7, Ho Chi Minh City'],
+  ])('"%s" + tỉnh/thành "%s" → "%s"', (address, city, result) => {
+    expect(stripTrailingCity(address, city)).toBe(result);
+  });
+
+  it('bóc tách: địa chỉ không lặp lại tỉnh/thành đã có ô riêng', async () => {
+    const body = await parseWith('vi-2cot-marketing.pdf', {
+      ...MOCK_PARSED_CV,
+      basics: {
+        ...MOCK_PARSED_CV.basics,
+        address: 'Số 25 ngõ 102 Trần Duy Hưng, Cầu Giấy, Hà Nội',
+        city: 'Hà Nội',
+      },
+    });
+    expect(body.cv.basics.location).toMatchObject({
+      address: 'Số 25 ngõ 102 Trần Duy Hưng, Cầu Giấy',
+      city: 'Hà Nội',
+    });
   });
 });

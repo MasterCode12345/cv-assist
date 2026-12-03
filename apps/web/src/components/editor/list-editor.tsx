@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 
 /** Khung chung cho các mục dạng danh sách: thêm, xóa, đổi thứ tự. */
 export function ListEditor<T extends { id: string }>({
+  section,
   items,
   onChange,
   create,
@@ -15,6 +16,8 @@ export function ListEditor<T extends { id: string }>({
   itemTitle,
   renderItem,
 }: {
+  /** Khóa của mục trong CV ("work", "education"…): ghi vào data-list-section để nhảy tới ô. */
+  section: string;
   items: readonly T[];
   onChange: (items: T[]) => void;
   create: () => T;
@@ -39,7 +42,7 @@ export function ListEditor<T extends { id: string }>({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-list-section={section}>
       {items.length === 0 && (
         <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
           {emptyText}

@@ -1,5 +1,5 @@
 /**
- * npm run smoke:cv-ai [-- --only=skills,fix,professional,shorten,translate,draft,summary,rewrite]
+ * npm run smoke:cv-ai [-- --only=skills,fix,professional,shorten,translate,draft,summary,rewrite,review]
  *
  * Gọi model THẬT qua đúng các endpoint /api/cv-ai/* với DỮ LIỆU GIẢ, in kết quả để đánh giá chất
  * lượng tiếng Việt. Cần: key trong .env, `npm run db:up`, `npm run db:migrate`.
@@ -10,12 +10,17 @@ import type { AddressInfo } from 'node:net';
 import {
   IMPROVE_ACTION_LABELS,
   SummaryStreamEventSchema,
+  clearTextLanguage,
+  createEmptyCv,
+  createListItem,
+  describeFieldPath,
   languageOfCertificate,
   toCompactCv,
   yearsBucket,
   type AiDraftResponse,
   type ErrorResponse,
   type ImproveAction,
+  type ReviewResponse,
   type RewriteBulletsResponse,
   type SkillsResponse,
 } from '@cv-assist/cv-schema';
@@ -25,7 +30,7 @@ import { createApp } from '../app.js';
 import { createContainer } from '../container.js';
 import { cvAiCache, cvAiRequests } from '../db/schema.js';
 import { createLogger } from '../lib/logger.js';
-import { PROMPT_VERSION, skillsPrompt } from '../prompts/index.js';
+import { PROMPT_VERSION, renderReviewCv, skillsPrompt } from '../prompts/index.js';
 import { EXPERIENCE_LEVEL } from '../prompts/shared/skills-rules.js';
 import {
   findUnsupportedCredentials,
@@ -82,6 +87,61 @@ const REWRITE_INPUT = {
   language: 'vi' as const,
 };
 
+/** CV GIẢ cho /review: nhiều điểm yếu điển hình (mục tiêu chung chung, gạch kể việc, thiếu số liệu). */
+const REVIEW_CV = createEmptyCv({
+  language: 'vi',
+  template: 'professional',
+  target: {
+    industry: 'Kinh doanh – Bán hàng',
+    specialization: 'Kinh doanh B2B',
+    yearsOfExperience: 2,
+  },
+  basics: {
+    name: 'Trần Văn Bình',
+    label: 'Nhân viên kinh doanh',
+    email: 'binh.tran@example.com',
+    phone: '+84987000111',
+    dateOfBirth: '1998-05-20',
+    gender: 'male',
+    location: { address: 'Số 1 Đường Mẫu, Quận Mẫu', city: 'Hà Nội', countryCode: 'VN' },
+    summary:
+      'Mong muốn tìm được công việc ổn định trong môi trường năng động để phát triển bản thân.',
+  },
+  work: [
+    createListItem('work', {
+      name: 'Công ty TNHH Thiết bị Văn phòng Mẫu',
+      position: 'Nhân viên kinh doanh',
+      startDate: '2023-04',
+      isCurrent: true,
+      highlights: [
+        'Chịu trách nhiệm tìm kiếm khách hàng mới qua điện thoại và email.',
+        'Tư vấn máy in, máy photocopy cho doanh nghiệp.',
+        'Chăm sóc khách hàng cũ, đạt chỉ tiêu doanh số nhiều tháng liền.',
+        'Làm báo cáo tuần cho trưởng phòng.',
+      ],
+    }),
+    createListItem('work', {
+      name: 'Cửa hàng Điện máy Mẫu',
+      position: 'Nhân viên bán hàng',
+      startDate: '2022-01',
+      endDate: '2023-03',
+      highlights: ['Bán hàng tại cửa hàng, khoảng 20 khách mỗi ngày.'],
+    }),
+  ],
+  education: [
+    createListItem('education', {
+      institution: 'Trường Đại học Mẫu',
+      area: 'Quản trị kinh doanh',
+      studyType: 'Cử nhân',
+      startDate: '2016-09',
+      endDate: '2020-06',
+    }),
+  ],
+  skills: ['Tư vấn bán hàng', 'Giao tiếp', 'Excel'].map((name) =>
+    createListItem('skills', { name }),
+  ),
+});
+
 const ALL_STEPS = [
   'skills',
   'fix',
@@ -91,6 +151,7 @@ const ALL_STEPS = [
   'draft',
   'summary',
   'rewrite',
+  'review',
 ] as const;
 type Step = (typeof ALL_STEPS)[number];
 
@@ -193,6 +254,7 @@ function cleanedByCode(requestId: string): string {
     ['droppedItems', 'mục bị loại'],
     ['replacedNumbers', 'số bịa bị thay'],
     ['restoredApproximations', 'từ ước lượng được thêm lại'],
+    ['droppedExamples', 'câu ví dụ bị bỏ (bằng cấp/nơi làm việc tự thêm)'],
   ]
     .filter(([key]) => Number(event[key!] ?? 0) > 0)
     .map(([key, label]) => `${String(event[key!])} ${label}`);
@@ -407,6 +469,90 @@ try {
       );
       line(`    → ${cleanedByCode(result.data.requestId)}`);
       line(`    → ${await stats(result.data.requestId)}`);
+    } else failLine(result.status, result.error);
+  }
+
+  if (steps.has('review')) {
+    header('/review · CV kinh doanh B2B (giả, nhiều điểm yếu) · "Nhận góp ý từ AI"');
+    const result = await call<ReviewResponse>('/api/cv-ai/review', { cv: REVIEW_CV });
+    if (result.ok) {
+      const r = result.data;
+      line(
+        `    Điểm (code): ${r.score}/100 · chưa đạt: ${
+          r.checks
+            .filter((c) => c.applicable && !c.passed)
+            .map((c) => c.id)
+            .join(', ') || '(không)'
+        }`,
+      );
+      line('    Góp ý của AI:');
+      r.suggestions.forEach((s, i) => {
+        line(`      ${i + 1}. [${s.field}] ${describeFieldPath(s.field)} (tab ${s.section})`);
+        line(indent(s.message, '         '));
+        if (s.example) line(indent(`Ví dụ: ${s.example}`, '         '));
+      });
+      const rendered = renderReviewCv(REVIEW_CV);
+      const personal = /^basics\.(?!label$|summary$)/;
+      const badFields = r.suggestions
+        .map((s) => s.field)
+        .filter((f) => personal.test(f) || !rendered.paths.has(f));
+      // Số đứng riêng (không tính chữ số trong "B2B"), so với mọi chữ đã gửi cho model
+      const numbers = (text: string) =>
+        text.replace(/\[[^\]]*\]/g, '').match(/(?<![\p{L}\d])\d+(?:[.,]\d+)*(?![\p{L}\d])/gu) ?? [];
+      const sourceNumbers = new Set(numbers(rendered.text));
+      const invented = r.suggestions
+        .flatMap((s) => numbers(s.example))
+        .filter((n) => !sourceNumbers.has(n));
+      const notVietnamese = r.suggestions.filter(
+        (s) => clearTextLanguage(s.message) === 'en' || !/[à-ỹđ]/iu.test(s.message),
+      );
+      const englishExamples = r.suggestions.filter(
+        (s) => s.example && clearTextLanguage(s.example) === 'en',
+      );
+      const scored = r.suggestions.filter((s) =>
+        /\b\d+\s*\/\s*(?:10|100)\b|\b\d+\s*điểm\b|chấm điểm|\bscore\b|\brating\b/iu.test(
+          `${s.message} ${s.example}`,
+        ),
+      );
+      const personalText = r.suggestions.filter((s) =>
+        /họ tên|ngày sinh|độ tuổi|giới tính|ảnh (?:đại diện|chân dung|thẻ)|Trần Văn Bình|binh\.tran|987000111/iu.test(
+          `${s.message} ${s.example}`,
+        ),
+      );
+      line('    Kiểm tra:');
+      check(
+        r.suggestions.length >= 3 && r.suggestions.length <= 5,
+        `${r.suggestions.length} góp ý (3–5)`,
+        `${r.suggestions.length} góp ý (cần 3–5)`,
+      );
+      check(
+        badFields.length === 0,
+        'mọi góp ý trỏ đúng một ô có trong CV, không trỏ vào thông tin cá nhân',
+        `góp ý trỏ sai chỗ: ${badFields.join(', ')}`,
+      );
+      check(
+        invented.length === 0,
+        'câu ví dụ không có số ngoài CV (cần số thì có placeholder)',
+        `có số mới ${invented.join(', ')}`,
+      );
+      check(
+        notVietnamese.length === 0,
+        'lời góp ý bằng tiếng Việt có dấu',
+        `${notVietnamese.length} lời góp ý không phải tiếng Việt`,
+      );
+      check(
+        englishExamples.length === 0,
+        'câu ví dụ đúng ngôn ngữ của CV (tiếng Việt)',
+        `${englishExamples.length} câu ví dụ bằng tiếng Anh`,
+      );
+      check(scored.length === 0, 'AI không chấm điểm', 'có góp ý chấm điểm/xếp hạng CV');
+      check(
+        personalText.length === 0,
+        'không nhận xét thông tin cá nhân (họ tên, tuổi, giới tính, ảnh, liên hệ)',
+        `${personalText.length} góp ý nhắc tới thông tin cá nhân`,
+      );
+      line(`    → ${cleanedByCode(r.requestId)}`);
+      line(`    → ${await stats(r.requestId)}`);
     } else failLine(result.status, result.error);
   }
 

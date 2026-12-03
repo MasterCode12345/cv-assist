@@ -1,4 +1,5 @@
 import type { Cv } from './cv.js';
+import { forEachTextField } from './text-fields.js';
 
 /*
  * Placeholder là chỗ AI để lại cho người dùng tự điền, viết trong ngoặc vuông:
@@ -34,9 +35,6 @@ export interface PlaceholderHit {
   context: string;
 }
 
-/** Các trường không do người dùng gõ chữ: bỏ qua khi tìm. */
-const SKIP_KEYS = new Set(['id', 'image', 'template', 'language', 'schemaVersion', 'target']);
-
 function snippet(text: string, start: number, end: number): string {
   let from = Math.max(0, start - 30);
   let to = Math.min(text.length, end + 30);
@@ -56,23 +54,14 @@ function snippet(text: string, start: number, end: number): string {
 /** Mọi placeholder còn trong CV, theo thứ tự trường trong CV. */
 export function findPlaceholders(cv: Cv): PlaceholderHit[] {
   const hits: PlaceholderHit[] = [];
-  const visit = (value: unknown, path: string) => {
-    if (typeof value === 'string') {
-      for (const match of value.matchAll(new RegExp(PLACEHOLDER_PATTERN))) {
-        hits.push({
-          field: path,
-          placeholder: match[0],
-          context: snippet(value, match.index, match.index + match[0].length),
-        });
-      }
-    } else if (Array.isArray(value)) {
-      value.forEach((item, index) => visit(item, `${path}.${index}`));
-    } else if (value && typeof value === 'object') {
-      for (const [key, child] of Object.entries(value)) {
-        if (!SKIP_KEYS.has(key)) visit(child, path ? `${path}.${key}` : key);
-      }
+  forEachTextField(cv, (path, value) => {
+    for (const match of value.matchAll(new RegExp(PLACEHOLDER_PATTERN))) {
+      hits.push({
+        field: path,
+        placeholder: match[0],
+        context: snippet(value, match.index, match.index + match[0].length),
+      });
     }
-  };
-  visit(cv, '');
+  });
   return hits;
 }
