@@ -19,6 +19,7 @@ tmp/
 temp/
 coverage/
 eval-results/
+e2e/output/
 *.log
 
 # Hệ điều hành / editor

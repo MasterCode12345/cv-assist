@@ -2,6 +2,20 @@
 
 Mỗi lần đổi prompt: tăng `PROMPT_VERSION` trong `version.ts`, ghi một dòng ở đây, chạy `npm run prompts:lock`.
 
+## 2026-12-03.3
+
+Sửa theo smoke thật cuối Phase 2 (gemini-3.5-flash-lite):
+
+- `/draft`, `/summary`: không tự gán bằng cấp, trường, chức danh hay công ty người dùng chưa khai; dùng danh từ trung tính ("Nhân sự Marketing", "Chuyên viên…"). `/summary` chỉ nhắc bằng cấp/trường có trong mục Học vấn.
+- `/draft`: số năm kinh nghiệm viết như số thường, không đóng ngoặc ("[2] năm"); chứng chỉ chỉ dùng tên hiện hành, bỏ chứng chỉ đã đổi tên/ngừng cấp hoặc không chắc tên.
+- `/skills`, `/draft`: tên kỹ năng không có tiền tố/hậu tố chung chung ("Kỹ năng…", "Khả năng…", "…skills").
+- `/rewrite-bullets`: giữ đúng ai làm việc gì; giữ từ ước lượng ("khoảng 50 triệu"); kết quả nêu chung chung thì thêm placeholder số liệu ("tăng [X%]").
+- Code (không phải prompt):
+  - `services/credential-guard.ts`: bỏ phương án mục tiêu của `/draft` có bằng cấp/trường học không có trong input; `/summary` như vậy thì trả sự kiện lỗi `AI_OUTPUT_INVALID` (hoàn lượt) thay cho `done`.
+  - `services/number-guard.ts`: `[2]` (số có trong input) bỏ ngoặc; thêm lại từ ước lượng bị mất ("khoảng").
+  - `/draft` bỏ chứng chỉ tên cũ (GAIQ, Facebook Blueprint, MCSA/MCSE/MCSD, ITIL v3, CCNA Routing and Switching).
+  - Tên kỹ năng bỏ tiền tố "Kỹ năng"/"Khả năng"/"Năng lực" và hậu tố "skills".
+
 ## 2026-12-03.2
 
 - `/improve-text` translate: dịch luôn phần chữ trong placeholder nhưng giữ dấu [ ] (ví dụ [số năm] → [number of years]); các action khác vẫn giữ nguyên placeholder.

@@ -13,6 +13,7 @@ import { foldDiacritics } from '../lib/text.js';
 import { draftPrompt } from '../prompts/index.js';
 import type { DraftLlmOutput } from '../prompts/draft.prompt.js';
 import { EXPERIENCE_LEVEL } from '../prompts/shared/skills-rules.js';
+import { findUnsupportedCredentials } from '../services/credential-guard.js';
 import { collectNumberKeys, guardNumbers } from '../services/number-guard.js';
 import { setQuotaHeaders } from '../services/quota.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
@@ -20,6 +21,21 @@ import type { FeatureDeps } from './deps.js';
 import { cleanSuggestions, filterForUser } from './skills.js';
 
 const MAX = { titles: 3, summaries: 3, certifications: 4 } as const;
+
+/**
+ * Chứng chỉ đã đổi tên hoặc ngừng cấp: không gợi ý (lưới an toàn sau quy tắc trong prompt).
+ * Chỉ ghi những trường hợp chắc chắn; thêm vào đây khi smoke/eval phát hiện tên cũ khác.
+ */
+const RETIRED_CERTIFICATIONS: readonly RegExp[] = [
+  /google analytics individual qualification|\bGAIQ\b|google analytics iq\b/i, // thay bằng Google Analytics Certification (GA4) từ 2023
+  /facebook blueprint/i, // nay là Meta Blueprint / Meta Certified …
+  /\bMCSA\b|\bMCSE\b|\bMCSD\b/, // Microsoft ngừng cấp từ 01/2021
+  /\bITIL\s*v?3\b/i, // thay bằng ITIL 4
+  /CCNA\s+Routing\s+(?:and|&)\s+Switching/i, // gộp thành CCNA từ 02/2020
+];
+
+export const isRetiredCertification = (name: string) =>
+  RETIRED_CERTIFICATIONS.some((pattern) => pattern.test(name));
 
 const tidy = (value: string) =>
   value
@@ -45,14 +61,19 @@ function uniqueBy<T>(items: T[], key: (item: T) => string, max: number): T[] {
 export function cleanDraft(
   output: DraftLlmOutput,
   input: AiDraftRequest,
-): Omit<AiDraftResponse, 'requestId' | 'model' | 'fallbackFrom'> & { replacedNumbers: number } {
-  const allowed = collectNumberKeys([
+): Omit<AiDraftResponse, 'requestId' | 'model' | 'fallbackFrom'> & {
+  replacedNumbers: number;
+  droppedItems: number;
+} {
+  const sources = [
     input.industry,
     input.specialization,
     String(input.yearsOfExperience),
     EXPERIENCE_LEVEL[yearsBucket(input.yearsOfExperience)],
-  ]);
+  ];
+  const allowed = collectNumberKeys(sources);
   let replacedNumbers = 0;
+  let droppedItems = 0;
 
   const titles = uniqueBy(
     output.titles.map(tidy).filter((t) => t.length <= LIMITS.shortText),
@@ -63,6 +84,12 @@ export function cleanDraft(
     output.summaries
       .map(tidy)
       .filter((s) => s.length > 0 && s.length <= LIMITS.summary)
+      // Bỏ phương án tự thêm bằng cấp/trường học người dùng chưa khai ("Cử nhân Marketing…")
+      .filter((s) => {
+        const unsupported = findUnsupportedCredentials(s, sources).length > 0;
+        if (unsupported) droppedItems++;
+        return !unsupported;
+      })
       .map((s) => {
         const guarded = guardNumbers(s, allowed);
         replacedNumbers += guarded.replaced;
@@ -79,11 +106,16 @@ export function cleanDraft(
     output.certifications
       .map((c) => ({ name: tidy(c.name), issuer: tidy(c.issuer) }))
       .filter((c) => c.name.length > 0 && c.name.length <= LIMITS.mediumText)
+      .filter((c) => {
+        const retired = isRetiredCertification(c.name);
+        if (retired) droppedItems++;
+        return !retired;
+      })
       .map((c) => ({ ...c, issuer: c.issuer.slice(0, LIMITS.mediumText) })),
     (c) => foldDiacritics(c.name),
     MAX.certifications,
   );
-  return { titles, summaries, skills, certifications, replacedNumbers };
+  return { titles, summaries, skills, certifications, replacedNumbers, droppedItems };
 }
 
 /** POST /api/cv-ai/draft: gợi ý chức danh, mục tiêu nghề nghiệp, kỹ năng, chứng chỉ sau "Tiếp tục với AI". */
@@ -109,10 +141,11 @@ export function aiDraftHandler(deps: FeatureDeps): RequestHandler {
         ...draftPrompt.build({ ...input, years: yearsBucket(input.yearsOfExperience) }),
       });
       cleaned = cleanDraft(result.output, input);
-      if (cleaned.titles.length === 0 && cleaned.summaries.length === 0) {
+      // Mục tiêu nghề nghiệp là phần chính của bước gợi ý: không còn phương án nào thì cho thử lại
+      if (cleaned.summaries.length === 0) {
         throw new AiFailure('AI_OUTPUT_INVALID', {
           attempts: result.attempts,
-          errorName: 'EmptyDraft',
+          errorName: cleaned.droppedItems > 0 ? 'UnsupportedCredentials' : 'EmptyDraft',
           model: result.modelId,
         });
       }
@@ -121,9 +154,14 @@ export function aiDraftHandler(deps: FeatureDeps): RequestHandler {
       throw error;
     }
 
-    const { replacedNumbers, ...suggestions } = cleaned;
-    if (replacedNumbers > 0) {
-      deps.logger.info('cv_ai_numbers_replaced', { requestId, feature: 'draft', replacedNumbers });
+    const { replacedNumbers, droppedItems, ...suggestions } = cleaned;
+    if (replacedNumbers > 0 || droppedItems > 0) {
+      deps.logger.info('cv_ai_output_cleaned', {
+        requestId,
+        feature: 'draft',
+        replacedNumbers,
+        droppedItems,
+      });
     }
     await recordAiRequest(res, deps, {
       status: 'success',

@@ -7,11 +7,17 @@ import type { RequestHandler, Response } from 'express';
 import { AiFailure } from '../ai/errors.js';
 import { STREAM_TIMEOUTS } from '../ai/timeouts.js';
 import { summaryPrompt } from '../prompts/index.js';
+import { renderCompactCv } from '../prompts/summary.prompt.js';
+import { findUnsupportedCredentials } from '../services/credential-guard.js';
 import { setQuotaHeaders } from '../services/quota.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
 import type { FeatureDeps } from './deps.js';
 
 export const NDJSON_CONTENT_TYPE = 'application/x-ndjson; charset=utf-8';
+
+/** Câu báo khi kết quả bị bỏ vì tự thêm bằng cấp / trường học mà CV chưa có. */
+export const UNSUPPORTED_CREDENTIALS_MESSAGE =
+  'AI đã tự thêm bằng cấp hoặc trường học mà CV của bạn chưa có, nên kết quả này bị bỏ. Vui lòng bấm Thử lại.';
 
 function send(res: Response, event: SummaryStreamEvent): void {
   res.write(`${JSON.stringify(event)}\n`);
@@ -23,6 +29,8 @@ function send(res: Response, event: SummaryStreamEvent): void {
  *   mọi endpoint khác.
  * - Lỗi giữa chừng: gửi sự kiện { type: 'error', code: 'AI_INTERRUPTED' } rồi đóng stream; giao diện bỏ
  *   phần chữ đã nhận và cho bấm Thử lại. Không ghép chữ của hai model.
+ * - Viết xong mà có bằng cấp / trường học CV chưa có ("Cử nhân…", "tốt nghiệp Đại học…"): gửi
+ *   { type: 'error', code: 'AI_OUTPUT_INVALID' } thay cho done, hoàn lượt; giao diện bỏ kết quả như trên.
  */
 export function summaryHandler(deps: FeatureDeps): RequestHandler {
   return async (req, res) => {
@@ -70,7 +78,30 @@ export function summaryHandler(deps: FeatureDeps): RequestHandler {
     send(res, { type: 'delta', text: stream.firstChunk });
 
     try {
-      for await (const text of stream.rest) send(res, { type: 'delta', text });
+      let fullText = stream.firstChunk;
+      for await (const text of stream.rest) {
+        fullText += text;
+        send(res, { type: 'delta', text });
+      }
+      const sources = [renderCompactCv(input.cv), input.targetTitle];
+      if (findUnsupportedCredentials(fullText, sources).length > 0) {
+        await deps.quota.release(reservation);
+        await recordAiRequest(res, deps, {
+          status: 'error',
+          errorCode: 'AI_OUTPUT_INVALID',
+          errorName: 'UnsupportedCredentials',
+          usage: await stream.usage(),
+          attempts: stream.attempts,
+          model: stream.modelId,
+          fallbackFrom: stream.fallbackFrom,
+        });
+        send(res, {
+          type: 'error',
+          code: 'AI_OUTPUT_INVALID',
+          message: UNSUPPORTED_CREDENTIALS_MESSAGE,
+        });
+        return;
+      }
       await recordAiRequest(res, deps, {
         status: 'success',
         usage: await stream.usage(),

@@ -2435,10 +2435,39 @@
         "properties": {
           "aiEnabled": {
             "type": "boolean"
+          },
+          "quota": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "remaining": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "limit",
+                  "remaining"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Số lượt AI hôm nay của x-user-id (null khi AI tắt hoặc chưa đọc được). Cũng có trong header x-cv-ai-quota-*."
           }
         },
         "required": [
-          "aiEnabled"
+          "aiEnabled",
+          "quota"
         ],
         "additionalProperties": false
       },

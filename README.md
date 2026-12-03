@@ -61,8 +61,23 @@ CV_AI_PROVIDER=mock CV_AI_MODEL=mock-main CV_AI_MODEL_FAST=mock-fast npm run dev
 ```
 
 - Mọi nút AI trả nội dung mẫu cố định; `/summary` vẫn stream từng đoạn để thấy chữ hiện dần.
-- Bước gạch đầu dòng cố tình "bịa" con số 30% để thấy lớp chặn số đổi nó thành `[X%]`.
+- Model giả cố tình mắc vài lỗi để thấy các lớp chặn bằng code hoạt động: bịa con số 30% (thành `[X%]`), tự thêm "Cử nhân…" vào một phương án mục tiêu (bị bỏ), ghi "Kỹ năng giải quyết vấn đề" (thành "Giải quyết vấn đề").
 - Không dùng được khi `NODE_ENV=production`.
+
+### Kiểm tra trên trình duyệt (E2E)
+
+```bash
+# Cửa sổ 1: chạy web + api với model giả
+CV_AI_PROVIDER=mock CV_AI_MODEL=mock-main CV_AI_MODEL_FAST=mock-fast npm run dev
+# Cửa sổ 2:
+npm run e2e
+```
+
+- `e2e/editor-flow.mjs` mở Chrome headless và điều khiển qua Chrome DevTools Protocol (không cần cài thêm thư viện). Kịch bản đi trọn luồng: "Tiếp tục với AI" → chọn gợi ý (kể cả chứng chỉ ngoại ngữ) → Cải thiện / Dùng / Hoàn tác → mục tiêu dạng stream → gạch đầu dòng → chip kỹ năng → Ngoại ngữ → lưu nháp → tải lại → cảnh báo rời trang. Sau đó kiểm bố cục ở 1000px và 390px.
+- In ✔/✘ từng bước; ảnh chụp lưu ở `e2e/output/` (không commit). Thoát với mã 1 nếu có bước không đạt hoặc có lỗi console.
+- Cần Chrome hoặc Chromium. Biến tùy chọn: `CHROME_PATH`, `E2E_BASE_URL` (mặc định `http://localhost:$WEB_PORT`), `E2E_OUTPUT`.
+- Kịch bản dựa vào nội dung của model giả. Nếu web đang dùng model thật, script dừng ngay sau request AI đầu tiên (tốn tối đa 1 lượt).
+- Chưa nằm trong `npm run check` vì cần web đang chạy.
 
 ### Mở giao diện
 
@@ -99,6 +114,7 @@ Nếu `npm run db:up` báo `address already in use`, nghĩa là máy đã có Po
 | `npm test`                              | Unit test (Vitest), không cần database                                            |
 | `npm run test:integration`              | Test tích hợp; cần `npm run db:up` trước                                          |
 | `npm run build`                         | Build toàn bộ workspace                                                           |
+| `npm run e2e`                           | E2E trình duyệt (cần `npm run dev` với `CV_AI_PROVIDER=mock`)                     |
 | `npm run check`                         | Cổng kiểm tra cuối mỗi phase: lint, format, typecheck, test, test tích hợp, build |
 
 ## Cấu trúc
@@ -116,6 +132,7 @@ apps/web/            Next.js 16 (App Router), Tailwind 4, shadcn/ui
   src/components/preview/   bản xem trước A4 với 4 mẫu, dùng cho cả Xuất PDF
 packages/cv-schema/  CvSchema, nhãn vi/en, định dạng ngày/SĐT, mã lỗi chung, CV mẫu
 docker/              script khởi tạo Postgres (tạo database test)
+e2e/                 E2E trình duyệt (Chrome DevTools Protocol), ảnh chụp ở e2e/output/
 docs/cv-assist/      SPEC, PLAN, INTEGRATION
 ```
 

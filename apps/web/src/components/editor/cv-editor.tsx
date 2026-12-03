@@ -4,15 +4,18 @@ import {
   EDITOR_TABS,
   LANGUAGE_LABELS,
   TEMPLATE_OPTIONS,
+  applyDraftSelection,
   createListItem,
   type Basics,
   type Cv,
+  type DraftSelection,
   type EditorTabId,
   type SkillCategory,
   type Template,
 } from '@cv-assist/cv-schema';
 import { SAMPLE_CV_EN, SAMPLE_CV_VI } from '@cv-assist/cv-schema/samples';
 import {
+  ChevronRightIcon,
   FileDownIcon,
   FileUpIcon,
   FlaskConicalIcon,
@@ -23,10 +26,10 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { toast } from 'sonner';
 import { CvAiProvider, useCvAi } from '@/components/cv-ai/ai-context';
-import { DraftSuggestions, type DraftSelection } from '@/components/cv-ai/draft-suggestions';
+import { DraftSuggestions } from '@/components/cv-ai/draft-suggestions';
 import { CvPreview } from '@/components/preview/cv-preview';
 import { ScaledPreview } from '@/components/preview/scaled-preview';
 import { Badge } from '@/components/ui/badge';
@@ -96,9 +99,6 @@ function hasContent(cv: Cv): boolean {
   );
 }
 
-const sameName = (a: string, b: string) =>
-  a.trim().toLocaleLowerCase('vi') === b.trim().toLocaleLowerCase('vi');
-
 export interface CvEditorProps {
   initialCv: Cv;
   /** null = bản nháp tạm (chưa lưu lần nào); bấm Lưu sẽ tạo bản nháp mới. */
@@ -130,6 +130,9 @@ function EditorInner({
   const [savedAt, setSavedAt] = useState<string | null>(initialSavedAt ?? null);
   const [saving, setSaving] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(suggest);
+
+  const tabsListRef = useRef<HTMLDivElement>(null);
+  const tabsFade = useScrollFade(tabsListRef);
 
   const json = useMemo(() => JSON.stringify(cv), [cv]);
   const dirty = json !== savedJson;
@@ -222,26 +225,8 @@ function EditorInner({
 
   function applyDraft(selection: DraftSelection) {
     const previous = cv;
-    setCv((c) => ({
-      ...c,
-      basics: {
-        ...c.basics,
-        ...(selection.title ? { label: selection.title } : {}),
-        ...(selection.summary ? { summary: selection.summary } : {}),
-      },
-      skills: [
-        ...c.skills,
-        ...selection.skills
-          .filter((s) => !c.skills.some((own) => sameName(own.name, s.name)))
-          .map((s) => createListItem('skills', s)),
-      ],
-      certificates: [
-        ...c.certificates,
-        ...selection.certificates.map((cert) =>
-          createListItem('certificates', { name: cert.name, issuer: cert.issuer }),
-        ),
-      ],
-    }));
+    // Chứng chỉ ngoại ngữ (IELTS, TOEIC…) vào mục Ngoại ngữ, chứng chỉ khác vào mục Chứng chỉ
+    setCv((c) => applyDraftSelection(c, selection));
     closeSuggestions();
     toast.success('Đã điền các gợi ý bạn chọn vào CV.', {
       action: { label: 'Hoàn tác', onClick: () => setCv(previous) },
@@ -397,19 +382,38 @@ function EditorInner({
             )}
 
             <Tabs value={tab} onValueChange={changeTab} className="min-w-0">
-              {/* Một hàng cuộn ngang trên mọi màn hình */}
-              <TabsList className="w-full flex-nowrap justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:thin] group-data-horizontal/tabs:h-10">
-                {EDITOR_TABS.map((t) => (
-                  <TabsTrigger
-                    key={t.id}
-                    id={`tab-${t.id}`}
-                    value={t.id}
-                    className="h-8 flex-none px-3"
-                  >
-                    {t.label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
+              {/* Một hàng cuộn ngang trên mọi màn hình; lớp mờ ở mép báo còn tab bị khuất */}
+              <div className="relative">
+                <TabsList
+                  ref={tabsListRef}
+                  className="w-full flex-nowrap justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:thin] group-data-horizontal/tabs:h-10"
+                >
+                  {EDITOR_TABS.map((t) => (
+                    <TabsTrigger
+                      key={t.id}
+                      id={`tab-${t.id}`}
+                      value={t.id}
+                      className="h-8 flex-none px-3"
+                    >
+                      {t.label}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                <div
+                  aria-hidden
+                  data-tabs-fade="left"
+                  data-visible={tabsFade.left}
+                  className="pointer-events-none absolute inset-y-0 left-0 w-8 rounded-l-lg bg-linear-to-r from-muted to-transparent opacity-0 transition-opacity data-[visible=true]:opacity-100"
+                />
+                <div
+                  aria-hidden
+                  data-tabs-fade="right"
+                  data-visible={tabsFade.right}
+                  className="pointer-events-none absolute inset-y-0 right-0 flex w-12 items-center justify-end rounded-r-lg bg-linear-to-l from-muted via-muted/80 to-transparent pr-1 opacity-0 transition-opacity data-[visible=true]:opacity-100"
+                >
+                  <ChevronRightIcon className="size-4 text-muted-foreground" />
+                </div>
+              </div>
 
               {EDITOR_TABS.filter((t) => t.id !== 'preview').map((t) => (
                 <TabsContent key={t.id} value={t.id} className="mt-4">
@@ -506,4 +510,27 @@ function EditorInner({
       </div>
     </EditorCvContext.Provider>
   );
+}
+
+/** Theo dõi một vùng cuộn ngang: còn nội dung bị khuất ở mép trái / mép phải hay không. */
+function useScrollFade(ref: RefObject<HTMLElement | null>) {
+  const [fade, setFade] = useState({ left: false, right: false });
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const update = () => {
+      const max = element.scrollWidth - element.clientWidth;
+      const next = { left: element.scrollLeft > 4, right: element.scrollLeft < max - 4 };
+      setFade((prev) => (prev.left === next.left && prev.right === next.right ? prev : next));
+    };
+    // ResizeObserver gọi update ngay lần đầu và mỗi khi đổi kích thước
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    element.addEventListener('scroll', update, { passive: true });
+    return () => {
+      observer.disconnect();
+      element.removeEventListener('scroll', update);
+    };
+  }, [ref]);
+  return fade;
 }

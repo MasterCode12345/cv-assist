@@ -37,6 +37,9 @@ export const rewriteBulletsPrompt = {
           `${ACTION_VERBS[input.language]}.`,
         'Pattern: action verb + what was done + result or impact.',
         'Use ONLY facts from <user_data>. Never invent numbers, percentages, amounts, team sizes, durations or results. When a result would be stronger with a number that is not given, write a square-bracket placeholder instead, e.g. [X%], [số khách hàng] / [number of clients].',
+        'Keep who did what exactly as written. Do not merge separate tasks into one sentence if that changes which task the candidate did alone and which one they did with others. Example: "Tự lập báo cáo tuần, phối hợp với phòng kế toán đối chiếu số liệu" must NOT become "Phối hợp với phòng kế toán lập báo cáo tuần".',
+        'Keep every approximation word next to its number ("khoảng", "gần", "hơn", "tầm", "about", "around", "nearly"…): "khoảng 30 khách hàng" stays "khoảng 30 khách hàng" or "~30 khách hàng". Never turn an estimate into an exact figure.',
+        'When the original mentions a result without a figure (e.g. "khách quay lại nhiều hơn", "phản hồi tốt hơn hẳn"), keep that result and add a square-bracket placeholder for the figure the candidate should fill in, e.g. "tăng [X%] tỷ lệ khách hàng quay lại". Never leave such a result vague without a placeholder.',
         'Return each bullet as a separate array item, without bullet symbols or numbering.',
       ],
     });

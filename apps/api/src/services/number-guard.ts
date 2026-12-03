@@ -82,3 +82,95 @@ export function guardNumbers(
 }
 
 export const hasPlaceholder = (text: string): boolean => /\[[^\]]+\]/.test(text);
+
+/* ---- Giữ từ ước lượng ("khoảng 50 triệu" không được thành "50 triệu") --------------------
+ * Chỉ dùng các từ rõ nghĩa "xấp xỉ" để ít báo nhầm: không dùng "hơn", "trên", "dưới", "over"
+ * ("nhanh hơn 30%" là so sánh chính xác; "trên 3 nền tảng" là "on 3 platforms").
+ */
+const APPROX_VI = [
+  'khoảng chừng',
+  'ước khoảng',
+  'ước chừng',
+  'ước tính',
+  'xấp xỉ',
+  'khoảng',
+  'chừng',
+  'tầm',
+  'gần',
+];
+const APPROX_EN = [
+  'approximately',
+  'approx.',
+  'approx',
+  'around',
+  'about',
+  'nearly',
+  'almost',
+  'roughly',
+  'up to',
+];
+const APPROX_SYMBOLS = ['~', '≈'];
+const APPROX_WORDS = [...APPROX_VI, ...APPROX_EN].sort((a, b) => b.length - a.length);
+const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const APPROX_BEFORE = new RegExp(
+  `(?:(?<![\\p{L}\\p{N}])(${APPROX_WORDS.map(escape).join('|')})|(${APPROX_SYMBOLS.map(escape).join('|')}))\\s*$`,
+  'iu',
+);
+
+/** Từ ước lượng đứng ngay trước vị trí `index` (nếu có), viết thường. */
+function approxMarkerBefore(text: string, index: number): string | null {
+  const match = APPROX_BEFORE.exec(text.slice(Math.max(0, index - 20), index));
+  return match ? (match[1] ?? match[2] ?? '').toLocaleLowerCase('vi') : null;
+}
+
+/**
+ * Những con số mà MỌI lần xuất hiện trong input đều đi kèm từ ước lượng, cùng từ đã dùng.
+ * (Số vừa có dạng ước lượng vừa có dạng chính xác thì bỏ qua, để không đoán sai.)
+ */
+export function collectApproximateNumbers(texts: readonly string[]): Map<string, string> {
+  const approx = new Map<string, string>();
+  const exact = new Set<string>();
+  for (const text of texts) {
+    const clean = text.normalize('NFC').replace(BRACKETS, (m) => ' '.repeat(m.length));
+    for (const match of clean.matchAll(NUMBER)) {
+      const keys = numberKeys(match[0].replace(/\s?%$/, ''));
+      const marker = approxMarkerBefore(clean, match.index);
+      for (const key of keys) {
+        if (marker) {
+          if (!approx.has(key)) approx.set(key, marker);
+        } else exact.add(key);
+      }
+    }
+  }
+  for (const key of exact) approx.delete(key);
+  return approx;
+}
+
+/**
+ * Thêm lại từ ước lượng trước con số mà input ghi là ước lượng nhưng kết quả viết như số chính xác.
+ * Từ của input được dùng lại nếu cùng ngôn ngữ đầu ra; khác ngôn ngữ thì dùng "~".
+ */
+export function keepApproximations(
+  text: string,
+  approx: Map<string, string>,
+  language: 'vi' | 'en',
+): { text: string; restored: number } {
+  if (approx.size === 0) return { text, restored: 0 };
+  let restored = 0;
+  let result = '';
+  let last = 0;
+  const masked = text.replace(BRACKETS, (m) => ' '.repeat(m.length));
+  for (const match of masked.matchAll(NUMBER)) {
+    const keys = numberKeys(match[0].replace(/\s?%$/, ''));
+    const marker = keys.map((key) => approx.get(key)).find(Boolean);
+    if (!marker || approxMarkerBefore(text, match.index)) continue;
+    const sameLanguage =
+      APPROX_SYMBOLS.includes(marker) ||
+      (language === 'vi' ? APPROX_VI : APPROX_EN).includes(marker);
+    const insert = sameLanguage ? (APPROX_SYMBOLS.includes(marker) ? marker : `${marker} `) : '~';
+    result += text.slice(last, match.index) + insert;
+    last = match.index;
+    restored++;
+  }
+  return { text: result + text.slice(last), restored };
+}

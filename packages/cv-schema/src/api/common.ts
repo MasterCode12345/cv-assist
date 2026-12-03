@@ -125,10 +125,17 @@ export const HealthResponseSchema = z
   .meta({ id: 'HealthResponse' });
 export type HealthResponse = z.output<typeof HealthResponseSchema>;
 
-/** GET /api/cv-ai/status: cho bên gọi biết có nên hiện các nút AI hay không. */
+/** GET /api/cv-ai/status: cho bên gọi biết có nên hiện các nút AI hay không, và số lượt còn lại. */
 export const AiStatusResponseSchema = z
   .object({
     aiEnabled: z.boolean(),
+    quota: z
+      .object({ limit: z.number().int().nonnegative(), remaining: z.number().int().nonnegative() })
+      .nullable()
+      .meta({
+        description:
+          'Số lượt AI hôm nay của x-user-id (null khi AI tắt hoặc chưa đọc được). Cũng có trong header x-cv-ai-quota-*.',
+      }),
   })
   .meta({ id: 'AiStatusResponse' });
 export type AiStatusResponse = z.output<typeof AiStatusResponseSchema>;

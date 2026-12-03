@@ -5,7 +5,7 @@ import {
   type SummaryTone,
 } from '@cv-assist/cv-schema';
 import { userData } from './shared/data-block.js';
-import { OUTPUT_LANGUAGE_RULE, buildInstructions } from './shared/rules.js';
+import { NEUTRAL_PERSON_RULE, OUTPUT_LANGUAGE_RULE, buildInstructions } from './shared/rules.js';
 
 const TONE: Record<SummaryTone, string> = {
   professional: 'Tone: professional and neutral.',
@@ -87,6 +87,8 @@ export const summaryPrompt = {
         'Exactly ONE paragraph of 2–4 sentences (50–90 words). No heading, no bullet points, no quotation marks, no markdown.',
         'Start with the role and years of experience if known, then 2–3 key strengths taken from the CV, then what the candidate wants to contribute next.',
         'Use only facts from <user_data>. Never invent employers, achievements, tools or numbers; if a sentence needs a number that is not given, use a square-bracket placeholder.',
+        NEUTRAL_PERSON_RULE,
+        'Mention a degree or school only if it is listed under Education in <user_data>, with the same wording.',
         'Do not use first-person pronouns ("Tôi", "Em", "I").',
         TONE[input.tone],
       ],

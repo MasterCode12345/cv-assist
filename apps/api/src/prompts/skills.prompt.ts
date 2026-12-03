@@ -2,7 +2,12 @@ import { SKILL_SUGGESTION_MAX, type Language, type YearsBucket } from '@cv-assis
 import { z } from 'zod';
 import { userData } from './shared/data-block.js';
 import { OUTPUT_LANGUAGE_RULE, buildInstructions } from './shared/rules.js';
-import { EXPERIENCE_LEVEL, NO_LEVEL_WORDS, VIETNAM_MARKET_NAMES } from './shared/skills-rules.js';
+import {
+  EXPERIENCE_LEVEL,
+  NO_GENERIC_PREFIX,
+  NO_LEVEL_WORDS,
+  VIETNAM_MARKET_NAMES,
+} from './shared/skills-rules.js';
 
 const RANGES = {
   professional: `${SKILL_SUGGESTION_MAX.professional - 2}–${SKILL_SUGGESTION_MAX.professional}`,
@@ -44,6 +49,7 @@ export const skillsPrompt = {
         VIETNAM_MARKET_NAMES,
         'Each item is a short skill name of 1–5 words: no descriptions, numbering or trailing punctuation, and no duplicates across groups.',
         NO_LEVEL_WORDS,
+        NO_GENERIC_PREFIX,
         'Match the experience level: leadership, mentoring or management skills only for senior levels; fundamentals for students and juniors.',
       ],
     });

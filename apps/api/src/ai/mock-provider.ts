@@ -59,6 +59,8 @@ function mockJson(prompt: string): unknown {
             `Detail-oriented ${specialization.toLowerCase()} who enjoys solving practical problems. Seeking a role where I can apply my skills in [key area] and keep learning.`,
           ]
         : [
+            // Cố ý tự thêm bằng cấp để thấy lớp chặn bằng cấp/trường học bỏ phương án này
+            `Cử nhân ${specialization} với nền tảng vững chắc, mong muốn phát triển tại [tên công ty].`,
             `${specialization} có kinh nghiệm thực tế trong [lĩnh vực chính]. Làm việc cẩn thận, đúng hạn và chủ động phối hợp với các bộ phận. Mong muốn đóng góp cho [tên công ty] và phát triển lên vị trí cao hơn.`,
             `Ứng viên ${specialization.toLowerCase()} yêu thích công việc chi tiết, có khả năng học hỏi nhanh. Mong muốn được áp dụng kiến thức về [lĩnh vực chính] và tiếp tục nâng cao chuyên môn.`,
             `${specialization} định hướng kết quả, quen làm việc với số liệu và quy trình. Mục tiêu là trở thành nhân sự nòng cốt của bộ phận trong [số năm] năm tới.`,
@@ -70,7 +72,8 @@ function mockJson(prompt: string): unknown {
         'Quản lý hồ sơ',
       ],
       tools: ['Excel', 'Google Sheets', 'Microsoft Word'],
-      soft: ['Giao tiếp', 'Làm việc nhóm', 'Quản lý thời gian'],
+      // "Kỹ năng …" để thấy code bỏ tiền tố thừa
+      soft: ['Giao tiếp', 'Làm việc nhóm', 'Kỹ năng giải quyết vấn đề'],
       certifications: [
         {
           name: en ? 'Microsoft Office Specialist (MOS)' : 'Chứng chỉ tin học MOS',

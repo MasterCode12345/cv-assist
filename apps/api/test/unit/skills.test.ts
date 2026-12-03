@@ -36,6 +36,21 @@ describe('làm sạch gợi ý kỹ năng', () => {
     expect(cleanSkillName('a'.repeat(81))).toBe('');
   });
 
+  it('bỏ tiền tố/hậu tố thừa ("Kỹ năng", "Khả năng", "skills") nhưng giữ tên riêng', () => {
+    expect(cleanSkillName('Kỹ năng giải quyết vấn đề')).toBe('Giải quyết vấn đề');
+    expect(cleanSkillName('kĩ năng giao tiếp')).toBe('Giao tiếp');
+    expect(cleanSkillName('Khả năng làm việc dưới áp lực')).toBe('Làm việc dưới áp lực');
+    expect(cleanSkillName('Năng lực lãnh đạo')).toBe('Lãnh đạo');
+    expect(cleanSkillName('Communication skills')).toBe('Communication');
+    expect(cleanSkillName('Problem-solving skill')).toBe('Problem-solving');
+    expect(cleanSkillName('Kỹ năng eTax')).toBe('eTax');
+    // còn lại quá chung chung thì giữ nguyên
+    expect(cleanSkillName('Kỹ năng mềm')).toBe('Kỹ năng mềm');
+    expect(cleanSkillName('Soft skills')).toBe('Soft skills');
+    // không phải tiền tố
+    expect(cleanSkillName('Phát triển kỹ năng đội ngũ')).toBe('Phát triển kỹ năng đội ngũ');
+  });
+
   it('bỏ trùng kể cả giữa các nhóm và không phân biệt hoa thường', () => {
     expect(cleanSuggestions(LLM_SKILLS)).toEqual({
       professional: ['Lập báo cáo tài chính', 'Quyết toán thuế TNDN', 'Đối chiếu công nợ', 'Excel'],

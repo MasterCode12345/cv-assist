@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  collectApproximateNumbers,
   collectNumberKeys,
   guardNumbers,
   hasPlaceholder,
+  keepApproximations,
   numberKeys,
 } from '../../src/services/number-guard.js';
 
@@ -73,5 +75,61 @@ describe('lớp chặn số liệu bịa', () => {
     expect(hasPlaceholder('Tăng [X%] doanh số')).toBe(true);
     expect(hasPlaceholder('Tăng doanh số')).toBe(false);
     expect(hasPlaceholder('mảng []')).toBe(false);
+  });
+});
+
+describe('giữ từ ước lượng', () => {
+  const keep = (output: string, input: string, language: 'vi' | 'en' = 'vi') =>
+    keepApproximations(output, collectApproximateNumbers([input]), language);
+
+  it('input "khoảng 50 triệu", kết quả "50 triệu" → thêm lại "khoảng"', () => {
+    const input = 'Chạy quảng cáo cho 3 dòng sản phẩm, ngân sách khoảng 50 triệu mỗi tháng.';
+    expect(
+      keep('Quản lý ngân sách quảng cáo 50 triệu đồng mỗi tháng cho 3 dòng sản phẩm.', input),
+    ).toEqual({
+      text: 'Quản lý ngân sách quảng cáo khoảng 50 triệu đồng mỗi tháng cho 3 dòng sản phẩm.',
+      restored: 1,
+    });
+  });
+
+  it('kết quả đã giữ từ ước lượng (kể cả "~" hay từ khác) → không đổi', () => {
+    const input = 'ngân sách khoảng 50 triệu mỗi tháng';
+    for (const ok of [
+      'ngân sách khoảng 50 triệu',
+      'ngân sách ~50 triệu',
+      'ngân sách gần 50 triệu',
+    ]) {
+      expect(keep(ok, input)).toEqual({ text: ok, restored: 0 });
+    }
+  });
+
+  it('khác ngôn ngữ đầu ra → dùng "~"', () => {
+    expect(
+      keep('Managed a monthly budget of 50 million VND.', 'ngân sách khoảng 50 triệu', 'en').text,
+    ).toBe('Managed a monthly budget of ~50 million VND.');
+    expect(keep('Phục vụ 200 khách mỗi ngày.', 'served about 200 guests a day').text).toBe(
+      'Phục vụ ~200 khách mỗi ngày.',
+    );
+  });
+
+  it('không đụng vào số chính xác, số vừa ước lượng vừa chính xác, và các từ dễ nhầm', () => {
+    expect(keep('Hướng dẫn 2 thực tập sinh.', 'Hướng dẫn 2 thực tập sinh.').restored).toBe(0);
+    expect(
+      keep('Quản lý 50 khách hàng.', 'khoảng 50 khách hàng, trong đó 50 khách hàng lớn').restored,
+    ).toBe(0);
+    expect(
+      keep('Rút ngắn 30% thời gian xử lý.', 'Xử lý nhanh hơn 30% so với trước.').restored,
+    ).toBe(0);
+    expect(keep('Quảng cáo cho 3 nền tảng.', 'Chạy quảng cáo trên 3 nền tảng.').restored).toBe(0);
+    expect(keep('Tăng [X%] doanh số', 'tăng khoảng 20% doanh số').restored).toBe(0);
+  });
+
+  it('phần trăm và nhiều chỗ trong cùng câu', () => {
+    expect(
+      keep(
+        'Tăng 20% doanh số và tiết kiệm 5 triệu chi phí.',
+        'doanh số tăng khoảng 20%, tiết kiệm tầm 5 triệu',
+      ).text,
+    ).toBe('Tăng khoảng 20% doanh số và tiết kiệm tầm 5 triệu chi phí.');
   });
 });

@@ -6,6 +6,7 @@ import {
   createAiTestContext,
   createMemoryLogger,
   createTestApp,
+  postJson,
   withServer,
 } from '../helpers/app.js';
 
@@ -76,12 +77,36 @@ describe('/health', () => {
 });
 
 describe('/api/cv-ai/status', () => {
-  it.each([true, false])('trả aiEnabled = %s theo feature flag', async (enabled) => {
-    const { app } = createAiTestContext({ aiEnabled: enabled });
+  it('AI tắt → aiEnabled false, quota null', async () => {
+    const { app } = createAiTestContext({ aiEnabled: false });
     await withServer(app, async (baseUrl) => {
       const res = await fetch(`${baseUrl}/api/cv-ai/status`, { headers: authHeaders() });
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ aiEnabled: enabled });
+      expect(await res.json()).toEqual({ aiEnabled: false, quota: null });
+    });
+  });
+
+  it('AI bật → trả số lượt còn lại của đúng người dùng (body và header), không trừ lượt', async () => {
+    const { app } = createAiTestContext({ limit: 5 });
+    await withServer(app, async (baseUrl) => {
+      await postJson(baseUrl, '/api/cv-ai/improve-text', {
+        text: 'Viết lại câu này.',
+        action: 'fix',
+        language: 'vi',
+      });
+      for (let i = 0; i < 2; i++) {
+        const res = await fetch(`${baseUrl}/api/cv-ai/status`, { headers: authHeaders() });
+        expect(await res.json()).toEqual({ aiEnabled: true, quota: { limit: 5, remaining: 4 } });
+        expect(res.headers.get('x-cv-ai-quota-remaining')).toBe('4');
+        expect(res.headers.get('x-cv-ai-quota-limit')).toBe('5');
+      }
+      const other = await fetch(`${baseUrl}/api/cv-ai/status`, {
+        headers: authHeaders({ 'x-user-id': 'nguoi-khac' }),
+      });
+      expect(((await other.json()) as { quota: unknown }).quota).toEqual({
+        limit: 5,
+        remaining: 5,
+      });
     });
   });
 });

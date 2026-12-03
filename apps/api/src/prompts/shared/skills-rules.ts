@@ -16,6 +16,10 @@ export const EXPERIENCE_LEVEL: Record<YearsBucket, string> = {
 export const VIETNAM_MARKET_NAMES =
   'Use the exact names and terms that Vietnamese job postings use. Name the specific product, system or standard instead of describing it generically. Examples for accounting: "HTKK", "eTax", "Hóa đơn điện tử", "MISA", "Fast Accounting", "Bravo", "VAS" (write "HTKK" or "eTax", never "Hệ thống thuế điện tử"). Examples for marketing: "Facebook Ads", "Google Ads", "TikTok Ads", "Google Analytics 4". Examples for IT: "Git", "Jira", "Docker".';
 
+/** Tên kỹ năng ngắn, không lặp tiền tố "Kỹ năng"/"Khả năng" (code cũng bỏ các tiền tố này). */
+export const NO_GENERIC_PREFIX =
+  'Write the skill itself, without generic prefixes or suffixes such as "Kỹ năng", "Khả năng", "Năng lực" or "skills" (write "Giải quyết vấn đề", not "Kỹ năng giải quyết vấn đề"; "Communication", not "Communication skills").';
+
 /** Không thêm từ chỉ cấp độ, không liệt kê biến thể của cùng một kỹ năng. */
 export const NO_LEVEL_WORDS =
   'Never add proficiency or level words ("nâng cao", "cơ bản", "thành thạo", "advanced", "basic"…) and never list two variants of the same skill (e.g. "Excel" and "Excel nâng cao"). A related but clearly different, more specialised skill is fine (e.g. "Excel" and "Power Query").';

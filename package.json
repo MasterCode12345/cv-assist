@@ -30,7 +30,8 @@
     "cv-ai:check": "npm run build:schema && npm run cv-ai:check -w @cv-assist/api",
     "cv-ai:probe": "npm run build:schema && npm run cv-ai:probe -w @cv-assist/api --",
     "openapi:generate": "npm run build:schema && npm run openapi:generate -w @cv-assist/api",
-    "prompts:lock": "npm run build:schema && npm run prompts:lock -w @cv-assist/api"
+    "prompts:lock": "npm run build:schema && npm run prompts:lock -w @cv-assist/api",
+    "e2e": "node --env-file-if-exists=.env e2e/editor-flow.mjs"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

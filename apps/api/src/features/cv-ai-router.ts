@@ -1,6 +1,7 @@
 import type { AiStatusResponse } from '@cv-assist/cv-schema';
 import express, { type Router } from 'express';
 import { buildOpenApiDocument } from '../openapi/document.js';
+import { setQuotaHeaders } from '../services/quota.js';
 import { beginAiRequest, requireAi } from './ai-request.js';
 import { aiDraftHandler } from './draft.js';
 import { rewriteBulletsHandler } from './rewrite-bullets.js';
@@ -19,8 +20,22 @@ export function createCvAiRouter(deps: FeatureDeps): Router {
   const jsonBody = express.json({ limit: JSON_BODY_LIMIT });
   let openApiDocument: unknown;
 
-  router.get('/status', (_req, res) => {
-    const body: AiStatusResponse = { aiEnabled: deps.ai !== null };
+  // Trả luôn số lượt còn lại để giao diện hiện "Còn N lượt" ngay khi mở trình soạn
+  router.get('/status', async (_req, res) => {
+    let quota: AiStatusResponse['quota'] = null;
+    if (deps.ai) {
+      try {
+        const remaining = await deps.quota.remaining(res.locals.userId ?? '');
+        quota = { limit: deps.quotaLimit, remaining };
+        setQuotaHeaders(res, quota.limit, quota.remaining);
+      } catch (error) {
+        // Không đọc được số lượt thì vẫn trả trạng thái; các nút AI vẫn hiện
+        deps.logger.warn('cv_ai_quota_read_failed', {
+          errorName: error instanceof Error ? error.name : 'unknown',
+        });
+      }
+    }
+    const body: AiStatusResponse = { aiEnabled: deps.ai !== null, quota };
     res.json(body);
   });
 

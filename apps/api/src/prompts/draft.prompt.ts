@@ -1,8 +1,13 @@
 import type { Language, Template, YearsBucket } from '@cv-assist/cv-schema';
 import { z } from 'zod';
 import { userData } from './shared/data-block.js';
-import { OUTPUT_LANGUAGE_RULE, buildInstructions } from './shared/rules.js';
-import { EXPERIENCE_LEVEL, VIETNAM_MARKET_NAMES, NO_LEVEL_WORDS } from './shared/skills-rules.js';
+import { NEUTRAL_PERSON_RULE, OUTPUT_LANGUAGE_RULE, buildInstructions } from './shared/rules.js';
+import {
+  EXPERIENCE_LEVEL,
+  NO_GENERIC_PREFIX,
+  NO_LEVEL_WORDS,
+  VIETNAM_MARKET_NAMES,
+} from './shared/skills-rules.js';
 
 /** Schema đầu ra của model: phẳng, đơn giản để model nhỏ làm tốt. */
 export const DraftLlmOutputSchema = z.object({
@@ -45,12 +50,14 @@ export const draftPrompt = {
       task: [
         'A job seeker is starting a new CV for the target role in <user_data>. You only know the role, the experience level and the CV template; they have not written anything else yet.',
         'titles: 3 job titles they could put under their name, matching the experience level.',
-        'summaries: 3 different career objective drafts. Each is ONE paragraph of 2–3 sentences (40–70 words): who they are, their main strengths, what they want next. Do not start with "Tôi"/"Em"/"I". You may mention the years of experience given; never invent employers, achievements or other numbers. Use square-bracket placeholders for details only the candidate knows, e.g. [tên công ty] / [company name], [lĩnh vực chính] / [key area].',
+        'summaries: 3 different career objective drafts. Each is ONE paragraph of 2–3 sentences (40–70 words): who they are, their main strengths, what they want next. Do not start with "Tôi"/"Em"/"I". You may mention the years of experience given, written as a plain number (write "2 năm kinh nghiệm", never "[2] năm"); never invent employers, achievements or other numbers. Use square-bracket placeholders only for details the candidate has not given, e.g. [tên công ty] / [company name], [lĩnh vực chính] / [key area].',
+        NEUTRAL_PERSON_RULE,
         TEMPLATE_TONE[input.template],
         'professional (6–8), tools (4–6), soft (3–5): skills for this role, short names of 1–5 words, no duplicates.',
         VIETNAM_MARKET_NAMES,
         NO_LEVEL_WORDS,
-        'certifications: up to 4 real, widely recognised certifications that employers in Vietnam value for this role (e.g. accounting: "Chứng chỉ Kế toán trưởng", "ACCA"; IT: "AWS Certified Cloud Practitioner"). issuer is the issuing organisation if well known, otherwise an empty string. Never invent certifications.',
+        NO_GENERIC_PREFIX,
+        'certifications: up to 4 real, widely recognised certifications that employers in Vietnam value for this role, each written with its current official name (e.g. accounting: "Chứng chỉ Kế toán trưởng", "ACCA"; IT: "AWS Certified Cloud Practitioner"). Leave out any certification that has been renamed or retired (e.g. write "Google Analytics Certification", never the retired "Google Analytics Individual Qualification"), and leave it out if you are not sure of its current name: fewer, certain items are better. issuer is the issuing organisation if well known, otherwise an empty string. Never invent certifications.',
       ],
     });
     const prompt = [

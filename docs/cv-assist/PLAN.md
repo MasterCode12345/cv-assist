@@ -21,7 +21,8 @@
 
 - [x] Phase 0: khung monorepo, docker compose, UI tĩnh (xong 2026-11-29)
 - [x] Phase 1: nền tảng backend (provider, schema, prompts, bảng, rate limit, /skills, /improve-text) (xong 2026-12-03, commit `47d21e0`)
-- [x] Phase 2: AI hỗ trợ tạo CV (/draft, /summary, /rewrite-bullets và UI gợi ý) (xong 2026-12-03, chờ commit)
+- [x] Phase 2: AI hỗ trợ tạo CV (/draft, /summary, /rewrite-bullets và UI gợi ý) (xong 2026-12-03, commit `12f1faa`)
+- [x] Phase 2.1: sửa chất lượng nội dung AI theo smoke thật, vài điểm giao diện, đưa E2E vào repo (xong 2026-12-03, chờ commit)
 - [ ] Phase 3: Up CV có sẵn bằng LLM (/parse, fixtures, màn xem lại; lỗi a, b, c)
 - [ ] Phase 4: Kiểm tra CV và ngôn ngữ CV (/review, vi/en; lỗi d, e)
 - [ ] Phase 5: đo lường, eval, tài liệu bàn giao
@@ -37,7 +38,7 @@
 | ~~Dãy tab xuống 2–3 dòng~~ | **Xong ở Phase 2** | Một hàng cuộn ngang; tab vừa chọn tự cuộn vào tầm nhìn. Kiểm ở 1280px, 1000px và 390px. |
 | ~~Nút "Lưu bản nháp" đang tắt~~ | **Xong ở Phase 2** | Xem ghi chú Phase 2. |
 | ~~Mục Ngoại ngữ (IELTS, TOEIC…)~~ | **Xong ở Phase 2** | Làm theo đề xuất dưới đây (đã duyệt), mức trình độ đổi theo yêu cầu khi duyệt. |
-| Kịch bản E2E trình duyệt chạy lại được | Phase 5 | Phase 2 đã đi trọn luồng bằng một script CDP tạm (không thêm thư viện). Nếu cần chạy trong CI thì xin duyệt Playwright. |
+| ~~Kịch bản E2E trình duyệt chạy lại được~~ | **Xong ở Phase 2.1** | `npm run e2e` (`e2e/editor-flow.mjs`, Chrome DevTools Protocol, không thêm thư viện). Chưa nằm trong `npm run check` vì cần web đang chạy. Nếu cần chạy trong CI thì xin duyệt Playwright. |
 
 **Mục Ngoại ngữ** (đã duyệt và làm ở Phase 2):
 
@@ -754,6 +755,40 @@ Cổng kiểm tra cuối mỗi phase: `npm run db:up && npm run check` phải qu
   - `skills` không còn gợi ý lại "Kế toán tổng hợp"; tên công cụ đúng kiểu tin tuyển dụng Việt Nam (MISA, HTKK, eTax).
   - `rewrite` (input có số 3 và 50): 4 gạch đầu dòng, không có con số nào ngoài input; câu "doanh số tăng khá nhiều" được giữ ý mà không bịa phần trăm.
   - **Phát hiện ở `draft`:** model viết "[2] năm kinh nghiệm" (đóng ngoặc chính số năm người dùng đã cho), giao diện sẽ tô vàng như chỗ cần tự điền. Sửa bằng code trong lớp chặn số: ngoặc chỉ chứa một con số có trong input thì bỏ ngoặc; số mới trong ngoặc thì thành `[X]` / `[X%]`. Prompt không đổi (không tăng `PROMPT_VERSION`, không tốn thêm lượt gọi); có test lặp lại đúng kết quả này.
+
+### Phase 2.1: sửa chất lượng nội dung AI và vài điểm giao diện (trước Phase 3)
+
+- [x] Đưa script E2E vào repo: `e2e/editor-flow.mjs`, `npm run e2e`, hướng dẫn trong README.
+- [x] `/draft` và `/summary` không tự thêm bằng cấp, trường học, chức danh hay tên công ty; dùng danh từ trung tính ("Nhân sự Marketing", "Chuyên viên…").
+  - Prompt: quy tắc `NEUTRAL_PERSON_RULE` dùng chung.
+  - Code (`services/credential-guard.ts`): chỉ kiểm bằng cấp và trường học, vì đây là những từ rõ nghĩa (Cử nhân, Kỹ sư, Thạc sĩ, Tiến sĩ, Cao đẳng, Đại học, Học viện, tốt nghiệp, Bachelor, Master's, MBA, PhD, University…), so theo khái niệm vi/en với input.
+    - `/draft`: bỏ phương án vi phạm; nếu không còn phương án nào thì trả 502 `AI_OUTPUT_INVALID` và hoàn lượt.
+    - `/summary`: stream xong mới kiểm; nếu vi phạm thì gửi sự kiện lỗi `AI_OUTPUT_INVALID` thay cho `done` và hoàn lượt; giao diện bỏ kết quả và cho Thử lại.
+    - Không kiểm chức danh và tên công ty bằng code, vì dễ báo nhầm (ví dụ "phát triển lên vị trí trưởng nhóm" là mong muốn hợp lệ).
+    - Cố ý không dùng "BSc/MSc" (trùng "BSC" – Balanced Scorecard) và "engineer" (chức danh phổ biến). "Học viện" khác "học viên" nhờ so đúng dấu.
+- [x] `/rewrite-bullets`:
+  - giữ đúng ai làm việc gì (prompt, ví dụ khác câu của smoke để kiểm được model có hiểu quy tắc);
+  - giữ từ ước lượng: prompt, kèm code thêm lại "khoảng"/"gần"/"tầm"/"~"… nếu mọi lần con số đó xuất hiện trong input đều là ước lượng. Không dùng "hơn"/"trên"/"over" vì dễ nhầm ("nhanh hơn 30%", "trên 3 nền tảng");
+  - kết quả chung chung thì thêm placeholder (prompt); `hasPlaceholders` vẫn tính bằng code.
+- [x] Chứng chỉ chỉ dùng tên hiện hành (prompt). Code bỏ thêm vài tên chắc chắn đã đổi hoặc ngừng cấp: GAIQ, Facebook Blueprint, MCSA/MCSE/MCSD, ITIL v3, CCNA Routing and Switching.
+- [x] Tên kỹ năng bỏ tiền tố/hậu tố thừa ("Kỹ năng…", "Khả năng…", "Năng lực…", "…skills") bằng prompt và code; tên riêng kiểu "eTax" giữ nguyên chữ thường đầu.
+- [x] Chứng chỉ ngoại ngữ chọn từ `/draft` (IELTS, TOEIC, TOEFL, VSTEP, Cambridge, JLPT, HSK, TOPIK, DELF, Goethe…) vào mục Ngoại ngữ (trường `certificate`), không vào mục Chứng chỉ.
+  - Hàm thuần `applyDraftSelection` và `languageOfCertificate` trong `@cv-assist/cv-schema` (vnejob dùng lại được), có test.
+  - Bước gợi ý ghi "→ mục Ngoại ngữ" cạnh các chứng chỉ này.
+- [x] 390px:
+  - dòng "Còn N/30 lượt AI hôm nay" không bị ẩn theo màn hình; nó chỉ hiện sau lần gọi AI đầu tiên vì số lượt lấy từ header. Nay `/status` trả luôn `quota` (body và header), nên dòng này hiện ngay khi mở trình soạn trên mọi màn hình;
+  - dãy tab có lớp mờ dần và mũi tên › ở mép phải khi còn tab bị khuất; cuộn hết thì lớp mờ chuyển sang mép trái.
+- [x] `PROMPT_VERSION` 2026-12-03.3.
+- **Test:** model giả lặp lại đúng các lỗi của smoke thật:
+  - "Cử nhân Marketing", "[2] năm", "Google Analytics Individual Qualification", "Kỹ năng giải quyết vấn đề", mất chữ "khoảng";
+  - lớp chặn bằng cấp với các ca dễ báo nhầm;
+  - ánh xạ chứng chỉ ngoại ngữ;
+  - `/status` có số lượt.
+- **E2E** (`npm run e2e`, provider giả): đạt toàn bộ kiểm tra ở 1280px, 1000px và 390px, 0 lỗi console.
+- **Smoke thật** (2026-12-03, `--only=draft,rewrite`, gemini-3.5-flash-lite, dữ liệu giả, 2 lượt gọi): 2/2 thành công, không phải chuyển model. Code không phải sửa hay lọc mục nào (prompt mới tự làm đúng).
+  - `draft`: không còn "Cử nhân", số năm viết "2 năm", không còn tiền tố "Kỹ năng", không có tên chứng chỉ cũ (Google Analytics Certification, Google Ads Search Certification, Inbound Marketing – HubSpot Academy).
+  - `rewrite`: giữ "khoảng 50 triệu"; "Viết nội dung fanpage và phối hợp với team thiết kế làm banner" (đúng ai làm gì); "doanh số tăng [X%]" (`hasPlaceholders = true`).
+  - **Còn thấy:** một phương án mục tiêu viết "làm việc tại các agency và doanh nghiệp…" (tự thêm loại nơi làm việc). Chưa sửa; đề xuất bổ sung vào `NEUTRAL_PERSON_RULE` ở lần đổi prompt sau, kèm một lần smoke.
 
 ### Phase 3: Up CV có sẵn bằng LLM (lỗi a, b, c)
 

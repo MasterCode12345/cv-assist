@@ -19,14 +19,48 @@ import type { FeatureDeps } from './deps.js';
 
 const GROUPS = ['professional', 'tools', 'soft'] as const;
 
+const GENERIC_PREFIX = /^(?:kỹ năng|kĩ năng|khả năng|năng lực)\s+/iu;
+const GENERIC_SUFFIX = /\s+skills?$/iu;
+/** Bỏ tiền tố/hậu tố mà còn lại một trong các từ này thì giữ nguyên (không phải tên kỹ năng). */
+const TOO_GENERIC = new Set([
+  'mềm',
+  'cứng',
+  'chuyên môn',
+  'sống',
+  'soft',
+  'hard',
+  'people',
+  'technical',
+]);
+
+/** Viết hoa chữ đầu nếu là một từ thường ("giải quyết" → "Giải quyết"), giữ nguyên "eTax", "iOS". */
+const capitalize = (value: string) =>
+  /^\p{Ll}(?:\p{Ll}|\s|$)/u.test(value)
+    ? value.charAt(0).toLocaleUpperCase('vi') + value.slice(1)
+    : value;
+
+/** "Kỹ năng giải quyết vấn đề" → "Giải quyết vấn đề"; "Communication skills" → "Communication". */
+export function stripGenericWords(name: string): string {
+  let value = name;
+  for (const pattern of [GENERIC_PREFIX, GENERIC_SUFFIX]) {
+    const stripped = value.replace(pattern, '').trim();
+    if (stripped && stripped !== value && !TOO_GENERIC.has(stripped.toLocaleLowerCase('vi'))) {
+      value = capitalize(stripped);
+    }
+  }
+  return value;
+}
+
 /** Làm sạch một tên kỹ năng do model trả về; '' nếu không dùng được. */
 export function cleanSkillName(raw: string): string {
-  const value = raw
-    .normalize('NFC')
-    .replace(/^\s*(?:[-–•*·]+|\d+[.)])\s*/, '')
-    .replace(/[.;,:]+\s*$/, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const value = stripGenericWords(
+    raw
+      .normalize('NFC')
+      .replace(/^\s*(?:[-–•*·]+|\d+[.)])\s*/, '')
+      .replace(/[.;,:]+\s*$/, '')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  );
   return value.length <= LIMITS.skillName ? value : '';
 }
 

@@ -67,6 +67,9 @@ describe('provider giả lập (mock)', () => {
       );
       expect(draft.model).toBe('mock-main');
       expect(draft.summaries.length).toBeGreaterThan(0);
+      expect(draft.summaries.join(' ')).not.toContain('Cử nhân'); // lớp chặn bằng cấp
+      expect(draft.skills.soft).toContain('Giải quyết vấn đề'); // bỏ tiền tố "Kỹ năng"
+      expect(draft.certifications.map((c) => c.name)).toContain('IELTS');
 
       const skills = SkillsResponseSchema.parse(
         await (

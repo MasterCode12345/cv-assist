@@ -122,6 +122,86 @@ describe('POST /api/cv-ai/draft', () => {
       );
     });
   });
+
+  it('bỏ phương án tự thêm bằng cấp/trường học; bỏ chứng chỉ tên cũ; bỏ tiền tố "Kỹ năng"', async () => {
+    // Lặp lại kết quả smoke thật 2026-12-03 ("Cử nhân Marketing", "Google Analytics Individual Qualification")
+    const main = vi.fn<DoGenerate>(async () =>
+      jsonResult({
+        ...DRAFT_OUTPUT,
+        summaries: [
+          'Nhân sự Digital Marketing với 2 năm kinh nghiệm triển khai quảng cáo đa kênh.',
+          'Cử nhân Marketing năng động với 2 năm kinh nghiệm thực hiện chiến dịch quảng cáo.',
+          'Chuyên viên Digital Marketing tốt nghiệp Đại học Kinh tế, mong muốn phát triển tại [tên công ty].',
+        ],
+        soft: ['Kỹ năng giải quyết vấn đề', 'Tư duy phản biện', 'Khả năng làm việc dưới áp lực'],
+        certifications: [
+          { name: 'Google Analytics Individual Qualification', issuer: 'Google' },
+          { name: 'Google Analytics Certification', issuer: 'Google' },
+          { name: 'Facebook Blueprint', issuer: 'Facebook' },
+          { name: 'IELTS', issuer: 'British Council / IDP' },
+        ],
+      }),
+    );
+    const { app, logLines } = createAiTestContext({ doGenerate: { main } });
+    await withServer(app, async (baseUrl) => {
+      const body = AiDraftResponseSchema.parse(
+        await (
+          await postJson(baseUrl, '/api/cv-ai/draft', {
+            ...DRAFT_REQUEST,
+            industry: 'Marketing – Truyền thông',
+            specialization: 'Digital Marketing',
+            yearsOfExperience: 2,
+          })
+        ).json(),
+      );
+      expect(body.summaries).toEqual([
+        'Nhân sự Digital Marketing với 2 năm kinh nghiệm triển khai quảng cáo đa kênh.',
+      ]);
+      expect(body.skills.soft).toEqual([
+        'Giải quyết vấn đề',
+        'Tư duy phản biện',
+        'Làm việc dưới áp lực',
+      ]);
+      expect(body.certifications.map((c) => c.name)).toEqual([
+        'Google Analytics Certification',
+        'IELTS',
+      ]);
+    });
+    const prompt = promptText(main.mock.calls[0]![0]);
+    expect(prompt).toContain('Nhân sự Marketing');
+    expect(prompt).toContain('current official name');
+    // log chỉ có số lượng, không có nội dung
+    const events = logLines.map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(events.find((e) => e.event === 'cv_ai_output_cleaned')).toMatchObject({
+      feature: 'draft',
+      droppedItems: 4,
+    });
+    expect(logLines.join('\n')).not.toContain('Cử nhân');
+  });
+
+  it('mọi phương án mục tiêu đều tự thêm bằng cấp → 502 AI_OUTPUT_INVALID, hoàn lượt', async () => {
+    const main = vi.fn<DoGenerate>(async () =>
+      jsonResult({
+        ...DRAFT_OUTPUT,
+        summaries: [
+          'Cử nhân Kế toán với 3 năm kinh nghiệm.',
+          'Thạc sĩ Tài chính, 3 năm kinh nghiệm.',
+        ],
+      }),
+    );
+    const { app, stores, logLines } = createAiTestContext({ doGenerate: { main } });
+    await withServer(app, async (baseUrl) => {
+      const res = await postJson(baseUrl, '/api/cv-ai/draft', DRAFT_REQUEST);
+      expect(res.status).toBe(502);
+      expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('AI_OUTPUT_INVALID');
+    });
+    expect([...stores.data.usage.values()]).toEqual([0]);
+    expect(stores.data.requests[0]).toMatchObject({
+      status: 'error',
+      errorCode: 'AI_OUTPUT_INVALID',
+    });
+    expect(logLines.join('\n')).toContain('"errorName":"UnsupportedCredentials"');
+  });
 });
 
 // ---- /rewrite-bullets ---------------------------------------------------------------------
@@ -154,6 +234,7 @@ describe('lớp chặn số bịa trong gạch đầu dòng (cleanBullets)', () 
       bullets: ['Phụ trách website bán hàng'],
       hasPlaceholders: false,
       replacedNumbers: 0,
+      restoredApproximations: 0,
     });
   });
 
@@ -196,6 +277,40 @@ describe('POST /api/cv-ai/rewrite-bullets', () => {
     const prompt = promptText(main.mock.calls[0]![0]);
     expect(prompt).toContain('Never invent numbers');
     expect(prompt).toContain('Role or project: Lập trình viên Frontend');
+  });
+
+  it('giữ từ ước lượng; kết quả chung chung có placeholder → hasPlaceholders = true', async () => {
+    // Input của smoke thật 2026-12-03; output mô phỏng lỗi đã thấy (mất chữ "khoảng")
+    const text =
+      'Chạy quảng cáo Facebook và Google cho 3 dòng sản phẩm mỹ phẩm, ngân sách khoảng 50 triệu mỗi tháng. Viết nội dung fanpage, phối hợp với team thiết kế làm banner. Theo dõi số liệu hằng tuần và báo cáo cho trưởng phòng. Chiến dịch Tết vừa rồi doanh số tăng khá nhiều.';
+    const main = vi.fn<DoGenerate>(async () =>
+      jsonResult({
+        bullets: [
+          'Triển khai quảng cáo Facebook và Google cho 3 dòng sản phẩm mỹ phẩm với ngân sách 50 triệu đồng mỗi tháng.',
+          'Viết nội dung fanpage và phối hợp với đội thiết kế làm banner.',
+          'Tăng [X%] doanh số trong chiến dịch Tết.',
+        ],
+      }),
+    );
+    const { app } = createAiTestContext({ doGenerate: { main } });
+    await withServer(app, async (baseUrl) => {
+      const res = await postJson(baseUrl, '/api/cv-ai/rewrite-bullets', {
+        section: 'experience',
+        title: 'Nhân viên Digital Marketing',
+        text,
+        language: 'vi',
+      });
+      const body = RewriteBulletsResponseSchema.parse(await res.json());
+      expect(body.bullets[0]).toBe(
+        'Triển khai quảng cáo Facebook và Google cho 3 dòng sản phẩm mỹ phẩm với ngân sách khoảng 50 triệu đồng mỗi tháng.',
+      );
+      expect(body.bullets[2]).toBe('Tăng [X%] doanh số trong chiến dịch Tết.');
+      expect(body.hasPlaceholders).toBe(true);
+    });
+    const prompt = promptText(main.mock.calls[0]![0]);
+    expect(prompt).toContain('who did what');
+    expect(prompt).toContain('approximation');
+    expect(prompt).toContain('[X%]');
   });
 
   it('model trả danh sách rỗng → 502 và hoàn lượt', async () => {
@@ -305,6 +420,42 @@ describe('POST /api/cv-ai/summary (stream)', () => {
       expect(ErrorResponseSchema.parse(await res.json()).error.code).toBe('AI_BUSY');
     });
     expect([...stores.data.usage.values()]).toEqual([0]);
+  });
+
+  it('viết xong mà tự thêm bằng cấp CV chưa có → error AI_OUTPUT_INVALID thay cho done, hoàn lượt', async () => {
+    const main = vi.fn<DoStream>(async () =>
+      textStream(['Cử nhân Công nghệ thông tin ', 'với 3 năm kinh nghiệm React.']),
+    );
+    const { app, stores, logLines } = createAiTestContext({ doStream: { main } });
+    await withServer(app, async (baseUrl) => {
+      const events = await readEvents(
+        await postJson(baseUrl, '/api/cv-ai/summary', {
+          ...SUMMARY_BODY,
+          cv: { ...SUMMARY_BODY.cv, education: [] },
+        }),
+      );
+      expect(events.map((e) => e.type)).toEqual(['start', 'delta', 'delta', 'error']);
+      expect(events.at(-1)).toMatchObject({ type: 'error', code: 'AI_OUTPUT_INVALID' });
+      expect((events.at(-1) as { message: string }).message).toContain('bằng cấp');
+    });
+    expect([...stores.data.usage.values()]).toEqual([0]);
+    expect(stores.data.requests[0]).toMatchObject({
+      status: 'error',
+      errorCode: 'AI_OUTPUT_INVALID',
+    });
+    expect(logLines.join('\n')).toContain('"errorName":"UnsupportedCredentials"');
+    expect(promptText(main.mock.calls[0]![0])).toContain('Nhân sự Marketing');
+  });
+
+  it('bằng cấp có trong mục Học vấn của CV → dùng được', async () => {
+    const main = vi.fn<DoStream>(async () =>
+      textStream(['Cử nhân Kỹ thuật phần mềm ', 'với 3 năm kinh nghiệm React.']),
+    );
+    const { app } = createAiTestContext({ doStream: { main } });
+    await withServer(app, async (baseUrl) => {
+      const events = await readEvents(await postJson(baseUrl, '/api/cv-ai/summary', SUMMARY_BODY));
+      expect(events.at(-1)).toMatchObject({ type: 'done' });
+    });
   });
 
   it('lỗi GIỮA CHỪNG → sự kiện error AI_INTERRUPTED tiếng Việt, không chuyển model, hoàn lượt', async () => {

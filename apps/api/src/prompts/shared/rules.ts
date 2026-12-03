@@ -13,6 +13,13 @@ export const CORE_RULES: readonly string[] = [
   'Return only what the response schema asks for: no explanations, greetings, markdown or quotation marks around the result.',
 ];
 
+/**
+ * /draft và /summary: không tự gán bằng cấp, trường, chức danh hay công ty cho người dùng
+ * (smoke 2026-12-03: "Cử nhân Marketing" khi CV chưa có học vấn). Code kiểm thêm bằng cấp và trường.
+ */
+export const NEUTRAL_PERSON_RULE =
+  'Never describe the candidate with a degree, school, job title or employer that is not in <user_data> (no "Cử nhân", "Kỹ sư", "Thạc sĩ", "tốt nghiệp Đại học…", "Trưởng nhóm"… unless <user_data> says so). Refer to them with a neutral noun built from the given field or role, e.g. "Nhân sự Marketing", "Chuyên viên Digital Marketing" (in English: "Marketing professional", "Digital Marketing specialist").';
+
 export const LANGUAGE_NAMES: Record<Language, string> = { vi: 'Vietnamese', en: 'English' };
 
 export const OUTPUT_LANGUAGE_RULE: Record<Language, string> = {

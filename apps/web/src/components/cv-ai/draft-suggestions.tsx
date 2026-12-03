@@ -2,8 +2,10 @@
 
 import {
   SKILL_CATEGORY_LABELS,
+  languageOfCertificate,
   type AiDraftResponse,
   type Cv,
+  type DraftSelection,
   type SkillCategory,
 } from '@cv-assist/cv-schema';
 import { Loader2Icon, SparklesIcon } from 'lucide-react';
@@ -16,13 +18,6 @@ import { aiErrorMessage } from './client';
 import { HighlightPlaceholders } from './suggestion-panel';
 
 const GROUPS = ['professional', 'tools', 'soft'] as const satisfies readonly SkillCategory[];
-
-export interface DraftSelection {
-  title?: string;
-  summary?: string;
-  skills: Array<{ name: string; category: SkillCategory }>;
-  certificates: Array<{ name: string; issuer: string }>;
-}
 
 type State =
   | { status: 'loading' }
@@ -257,10 +252,14 @@ export function DraftSuggestions({
                   />
                   {c.name}
                   {c.issuer && <span className="text-muted-foreground">· {c.issuer}</span>}
+                  {languageOfCertificate(c.name) && (
+                    <span className="text-xs text-brand-strong">→ mục Ngoại ngữ</span>
+                  )}
                 </label>
               ))}
               <p className="text-xs text-muted-foreground">
-                Chứng chỉ được thêm vào CV để bạn điền ngày cấp; chỉ giữ lại những chứng chỉ bạn
+                Chứng chỉ ngoại ngữ (IELTS, TOEIC, JLPT…) được điền vào mục Ngoại ngữ ở tab Kỹ năng
+                để bạn ghi điểm; chứng chỉ khác vào tab Chứng chỉ. Chỉ giữ lại những chứng chỉ bạn
                 thật sự có.
               </p>
             </fieldset>

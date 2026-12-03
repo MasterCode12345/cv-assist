@@ -8,7 +8,13 @@ import { AiFailure } from '../ai/errors.js';
 import { TASK_TIMEOUTS } from '../ai/timeouts.js';
 import { foldDiacritics } from '../lib/text.js';
 import { rewriteBulletsPrompt } from '../prompts/index.js';
-import { collectNumberKeys, guardNumbers, hasPlaceholder } from '../services/number-guard.js';
+import {
+  collectApproximateNumbers,
+  collectNumberKeys,
+  guardNumbers,
+  hasPlaceholder,
+  keepApproximations,
+} from '../services/number-guard.js';
 import { setQuotaHeaders } from '../services/quota.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
 import type { FeatureDeps } from './deps.js';
@@ -23,17 +29,27 @@ function shorten(text: string, max: number): string {
 }
 
 /**
- * Làm sạch gạch đầu dòng và CHẶN SỐ BỊA bằng code: mọi con số không có trong input
- * (mô tả, vị trí, tổ chức) bị thay bằng placeholder [X%] / [X].
+ * Làm sạch gạch đầu dòng bằng code:
+ * - CHẶN SỐ BỊA: mọi con số không có trong input (mô tả, vị trí, tổ chức) bị thay bằng [X%] / [X];
+ * - GIỮ TỪ ƯỚC LƯỢNG: input ghi "khoảng 50 triệu" mà kết quả ghi "50 triệu" thì thêm lại "khoảng".
+ * `hasPlaceholders` tính từ kết quả cuối cùng, không tin giá trị model tự báo.
  */
 export function cleanBullets(
   bullets: readonly string[],
   sources: readonly string[],
-): { bullets: string[]; hasPlaceholders: boolean; replacedNumbers: number } {
+  language: 'vi' | 'en' = 'vi',
+): {
+  bullets: string[];
+  hasPlaceholders: boolean;
+  replacedNumbers: number;
+  restoredApproximations: number;
+} {
   const allowed = collectNumberKeys(sources);
+  const approximate = collectApproximateNumbers(sources);
   const seen = new Set<string>();
   const result: string[] = [];
   let replacedNumbers = 0;
+  let restoredApproximations = 0;
   for (const raw of bullets) {
     const text = raw
       .normalize('NFC')
@@ -44,13 +60,20 @@ export function cleanBullets(
     if (!text) continue;
     const guarded = guardNumbers(text, allowed);
     replacedNumbers += guarded.replaced;
-    const bullet = shorten(guarded.text, LIMITS.highlight);
+    const kept = keepApproximations(guarded.text, approximate, language);
+    restoredApproximations += kept.restored;
+    const bullet = shorten(kept.text, LIMITS.highlight);
     const key = foldDiacritics(bullet);
     if (seen.has(key) || result.length >= MAX_BULLETS) continue;
     seen.add(key);
     result.push(bullet);
   }
-  return { bullets: result, hasPlaceholders: result.some(hasPlaceholder), replacedNumbers };
+  return {
+    bullets: result,
+    hasPlaceholders: result.some(hasPlaceholder),
+    replacedNumbers,
+    restoredApproximations,
+  };
 }
 
 /** POST /api/cv-ai/rewrite-bullets: viết lại mô tả kinh nghiệm / dự án thành gạch đầu dòng. */
@@ -75,7 +98,11 @@ export function rewriteBulletsHandler(deps: FeatureDeps): RequestHandler {
         ...TASK_TIMEOUTS['rewrite-bullets'],
         ...rewriteBulletsPrompt.build(input),
       });
-      cleaned = cleanBullets(result.output.bullets, [input.text, input.title, input.organization]);
+      cleaned = cleanBullets(
+        result.output.bullets,
+        [input.text, input.title, input.organization],
+        input.language,
+      );
       if (cleaned.bullets.length === 0) {
         throw new AiFailure('AI_OUTPUT_INVALID', {
           attempts: result.attempts,
@@ -88,11 +115,12 @@ export function rewriteBulletsHandler(deps: FeatureDeps): RequestHandler {
       throw error;
     }
 
-    if (cleaned.replacedNumbers > 0) {
-      deps.logger.info('cv_ai_numbers_replaced', {
+    if (cleaned.replacedNumbers > 0 || cleaned.restoredApproximations > 0) {
+      deps.logger.info('cv_ai_output_cleaned', {
         requestId,
         feature: 'rewrite-bullets',
         replacedNumbers: cleaned.replacedNumbers,
+        restoredApproximations: cleaned.restoredApproximations,
       });
     }
     await recordAiRequest(res, deps, {

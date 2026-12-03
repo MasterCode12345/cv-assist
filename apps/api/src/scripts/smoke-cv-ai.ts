@@ -10,7 +10,9 @@ import type { AddressInfo } from 'node:net';
 import {
   IMPROVE_ACTION_LABELS,
   SummaryStreamEventSchema,
+  languageOfCertificate,
   toCompactCv,
+  yearsBucket,
   type AiDraftResponse,
   type ErrorResponse,
   type ImproveAction,
@@ -24,6 +26,8 @@ import { createContainer } from '../container.js';
 import { cvAiCache, cvAiRequests } from '../db/schema.js';
 import { createLogger } from '../lib/logger.js';
 import { PROMPT_VERSION, skillsPrompt } from '../prompts/index.js';
+import { EXPERIENCE_LEVEL } from '../prompts/shared/skills-rules.js';
+import { findUnsupportedCredentials } from '../services/credential-guard.js';
 import { skillsCacheKey } from '../services/cache-key.js';
 import { loadScriptEnv } from './script-env.js';
 
@@ -99,7 +103,9 @@ if (unknown.length) {
 
 // ---- Chạy -------------------------------------------------------------------------------
 const env = loadScriptEnv('smoke:cv-ai');
-const logger = createLogger({ silent: true });
+// Log của api chỉ có meta (không nội dung CV); giữ lại để in số mục mà code đã phải sửa/lọc
+const logLines: string[] = [];
+const logger = createLogger({ write: (l) => logLines.push(l) });
 const { database, stores, ai } = createContainer(env, logger);
 if (!ai) throw new Error('unreachable: loadScriptEnv đã kiểm tra CV_AI_ENABLED');
 
@@ -115,6 +121,7 @@ const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 const userId = `smoke-${Date.now()}`;
 const requestIds: string[] = [];
 let failures = 0;
+let qualityIssues = 0;
 let stepNo = 0;
 
 const line = (text = '') => console.log(text);
@@ -166,6 +173,28 @@ async function stats(requestId: string): Promise<string> {
 
 const failLine = (status: number, error: ErrorResponse['error']) =>
   line(`    ✘ HTTP ${status} ${error.code}: ${error.message}`);
+
+/** In một dòng kiểm tra chất lượng (✔/✘) và đếm số lần không đạt. */
+function check(ok: boolean, passText: string, failText: string): void {
+  if (!ok) qualityIssues++;
+  line(`    ${ok ? '✔' : '✘'} ${ok ? passText : failText}`);
+}
+
+/** Số mục code đã phải sửa/lọc cho một request (đọc từ log meta), để biết prompt tự làm đúng tới đâu. */
+function cleanedByCode(requestId: string): string {
+  const event = logLines
+    .map((l) => JSON.parse(l) as Record<string, unknown>)
+    .find((e) => e.event === 'cv_ai_output_cleaned' && e.requestId === requestId);
+  if (!event) return 'code không phải sửa gì (prompt tự làm đúng)';
+  const parts = [
+    ['droppedItems', 'mục bị loại'],
+    ['replacedNumbers', 'số bịa bị thay'],
+    ['restoredApproximations', 'từ ước lượng được thêm lại'],
+  ]
+    .filter(([key]) => Number(event[key!] ?? 0) > 0)
+    .map(([key, label]) => `${String(event[key!])} ${label}`);
+  return `code đã sửa: ${parts.join(', ')}`;
+}
 
 try {
   line('════════ Smoke test cv-assist: gọi model THẬT với dữ liệu GIẢ ════════');
@@ -244,6 +273,42 @@ try {
       line(
         `    Chứng chỉ: ${d.certifications.map((c) => (c.issuer ? `${c.name} (${c.issuer})` : c.name)).join(' · ')}`,
       );
+      const languageCerts = d.certifications.filter((c) => languageOfCertificate(c.name));
+      if (languageCerts.length) {
+        line(`    (chọn thì vào mục Ngoại ngữ: ${languageCerts.map((c) => c.name).join(', ')})`);
+      }
+      line('    Kiểm tra:');
+      const draftSources = [
+        DRAFT_INPUT.industry,
+        DRAFT_INPUT.specialization,
+        String(DRAFT_INPUT.yearsOfExperience),
+        EXPERIENCE_LEVEL[yearsBucket(DRAFT_INPUT.yearsOfExperience)],
+      ];
+      const credentials = d.summaries.flatMap((s) => findUnsupportedCredentials(s, draftSources));
+      check(
+        credentials.length === 0,
+        'không có bằng cấp/trường học tự thêm',
+        `có bằng cấp/trường học tự thêm: ${credentials.join(', ')}`,
+      );
+      const bracketed = d.summaries.join(' ').match(/\[\s*\d[^\]]*\]/g) ?? [];
+      check(
+        bracketed.length === 0,
+        'số năm viết như số thường, không có "[2]"',
+        `còn số trong ngoặc: ${bracketed.join(', ')}`,
+      );
+      const allSkills = [...d.skills.professional, ...d.skills.tools, ...d.skills.soft];
+      const prefixed = allSkills.filter((s) => /^(kỹ năng|kĩ năng|khả năng|năng lực)\s/iu.test(s));
+      check(
+        prefixed.length === 0,
+        'tên kỹ năng không có tiền tố "Kỹ năng/Khả năng"',
+        `còn tiền tố: ${prefixed.join(', ')}`,
+      );
+      check(
+        d.summaries.length >= 2,
+        `${d.summaries.length} phương án mục tiêu`,
+        `chỉ còn ${d.summaries.length} phương án mục tiêu`,
+      );
+      line(`    → ${cleanedByCode(d.requestId)}`);
       line(`    → ${await stats(d.requestId)}`);
     } else failLine(result.status, result.error);
   }
@@ -310,9 +375,27 @@ try {
           .match(/\d+/g) ?? [];
       const invented = outputNumbers.filter((n) => !inputNumbers.has(n));
       if (invented.length) failures++;
-      line(
-        `    Kiểm tra số liệu: ${invented.length ? `✘ có số mới ${invented.join(', ')}` : '✔ không có con số nào ngoài input'} · hasPlaceholders=${result.data.hasPlaceholders}`,
+      line('    Kiểm tra:');
+      check(
+        invented.length === 0,
+        'không có con số nào ngoài input',
+        `có số mới ${invented.join(', ')}`,
       );
+      const joined = result.data.bullets.join(' ');
+      check(
+        !/\b50\b/.test(joined) || /(khoảng|gần|tầm|xấp xỉ|~)\s*50\b/iu.test(joined),
+        'giữ từ ước lượng ("khoảng 50 triệu")',
+        'mất từ ước lượng trước "50 triệu"',
+      );
+      check(
+        result.data.hasPlaceholders,
+        'kết quả chung chung ("doanh số tăng khá nhiều") có placeholder · hasPlaceholders=true',
+        'không có placeholder cho kết quả chung chung · hasPlaceholders=false',
+      );
+      line(
+        '    Xem bằng mắt: "viết nội dung fanpage" là việc tự làm; chỉ "làm banner" mới phối hợp với team thiết kế.',
+      );
+      line(`    → ${cleanedByCode(result.data.requestId)}`);
       line(`    → ${await stats(result.data.requestId)}`);
     } else failLine(result.status, result.error);
   }
@@ -323,7 +406,7 @@ try {
   line();
   line('════════ Tổng kết ════════');
   line(
-    `Số request: ${requestIds.length} · số dòng cv_ai_requests: ${rows.length} · lỗi: ${failures}`,
+    `Số request: ${requestIds.length} · số dòng cv_ai_requests: ${rows.length} · lỗi: ${failures} · kiểm tra chất lượng không đạt: ${qualityIssues}`,
   );
   const tokensIn = rows.reduce((sum, r) => sum + (r.inputTokens ?? 0), 0);
   const tokensOut = rows.reduce((sum, r) => sum + (r.outputTokens ?? 0), 0);

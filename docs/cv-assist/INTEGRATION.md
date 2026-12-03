@@ -1,6 +1,6 @@
 # cv-assist: hướng dẫn tích hợp cho vnejob
 
-> **Trạng thái:** cập nhật sau Phase 2 (AI hỗ trợ tạo CV). Tài liệu được bổ sung sau mỗi phase và hoàn chỉnh ở Phase 5.
+> **Trạng thái:** cập nhật sau Phase 2.1 (AI hỗ trợ tạo CV, sửa chất lượng nội dung). Tài liệu được bổ sung sau mỗi phase và hoàn chỉnh ở Phase 5.
 > Thiết kế chi tiết nằm trong [PLAN.md](PLAN.md).
 > Tài liệu OpenAPI 3.1 nằm ở [openapi.json](openapi.json), sinh từ schema Zod; service đang chạy cũng phục vụ tại `GET /api/cv-ai/openapi.json`.
 
@@ -55,11 +55,11 @@ Các lỗi phía vnejob nên xử lý riêng:
 | Endpoint | Dùng ở bước nào | Mô tả |
 |---|---|---|
 | `GET /health` | Giám sát | `{ status, db }`; trả `503` khi database lỗi. Cần `x-api-key`. |
-| `GET /api/cv-ai/status` | Khi mở trình soạn | `{ aiEnabled }`: có hiện các nút AI hay không. |
-| `POST /api/cv-ai/draft` | Ngay sau "Tiếp tục với AI" (bước gợi ý đầu tiên) | Vào: `{industry, specialization, yearsOfExperience, language, template}`. Ra: `{requestId, titles[], summaries[] (2–3 phương án), skills{professional[], tools[], soft[]}, certifications[{name, issuer}], model, fallbackFrom}`. Chỉ điền vào CV những gì người dùng chọn. |
+| `GET /api/cv-ai/status` | Khi mở trình soạn | `{ aiEnabled, quota: {limit, remaining} \| null }`: có hiện các nút AI hay không và số lượt còn lại hôm nay của `x-user-id` (cũng có trong header `x-cv-ai-quota-*`). Không trừ lượt. Dùng để hiện "Còn N lượt hôm nay" ngay khi mở trang. |
+| `POST /api/cv-ai/draft` | Ngay sau "Tiếp tục với AI" (bước gợi ý đầu tiên) | Vào: `{industry, specialization, yearsOfExperience, language, template}`. Ra: `{requestId, titles[], summaries[] (2–3 phương án), skills{professional[], tools[], soft[]}, certifications[{name, issuer}], model, fallbackFrom}`. Chỉ điền vào CV những gì người dùng chọn. Phương án mục tiêu tự thêm bằng cấp/trường học bị code bỏ; không còn phương án nào thì trả 502 `AI_OUTPUT_INVALID` (không trừ lượt). Chứng chỉ ngoại ngữ trong `certifications` (IELTS, TOEIC, JLPT…) nên điền vào mục Ngoại ngữ, xem `applyDraftSelection` bên dưới. |
 | `POST /api/cv-ai/skills` | Tab Kỹ năng (chip gợi ý) | Vào: `{industry, specialization, yearsOfExperience, language, existingSkills[]}`. Ra: `{requestId, professional[], tools[], soft[], cached, model, fallbackFrom}`. Kỹ năng đã có (kể cả biến thể gần trùng như "Excel nâng cao" ≈ "Excel"), tên ngành và tên chuyên môn bị loại khỏi kết quả. Trúng cache thì không trừ lượt. |
 | `POST /api/cv-ai/summary` | Nút "Gợi ý bằng AI" ở mục tiêu nghề nghiệp | Vào: `{cv: CvCompact, targetTitle, tone: professional \| friendly \| confident, language}`. Ra: **stream NDJSON**, xem mục "Stream của /summary" bên dưới. |
-| `POST /api/cv-ai/rewrite-bullets` | Nút "Gợi ý bằng AI" ở ô gạch đầu dòng của Kinh nghiệm và Dự án | Vào: `{section: experience \| project, title, organization, text (≤ 3000 ký tự), language}`. Ra: `{requestId, bullets[], hasPlaceholders, model, fallbackFrom}`. Số liệu không có trong `text` bị code thay bằng `[X%]` / `[X]`; khi đó `hasPlaceholders = true` và giao diện nên nhắc "Có chỗ cần bạn tự điền số liệu". |
+| `POST /api/cv-ai/rewrite-bullets` | Nút "Gợi ý bằng AI" ở ô gạch đầu dòng của Kinh nghiệm và Dự án | Vào: `{section: experience \| project, title, organization, text (≤ 3000 ký tự), language}`. Ra: `{requestId, bullets[], hasPlaceholders, model, fallbackFrom}`. Số liệu không có trong `text` bị code thay bằng `[X%]` / `[X]`; số được ghi là ước lượng ("khoảng 50 triệu") thì giữ từ ước lượng; kết quả nêu chung chung được thêm placeholder. Có placeholder thì `hasPlaceholders = true` và giao diện nên nhắc "Có chỗ cần bạn tự điền số liệu". |
 | `POST /api/cv-ai/improve-text` | Menu "Cải thiện" của mục tiêu nghề nghiệp và các ô mô tả (kinh nghiệm, dự án, hoạt động) | Vào: `{text (≤ 3000 ký tự), action: fix \| professional \| shorten \| translate, language}`. Với `translate`, `language` là **ngôn ngữ đích** (placeholder cũng được dịch, ví dụ `[số năm]` → `[number of years]`); với `fix`, văn bản giữ nguyên ngôn ngữ gốc. Ra: `{requestId, text, model, fallbackFrom}`. |
 | `POST /api/cv-ai/feedback` | Khi người dùng bấm Dùng / Bỏ / Hoàn tác | Vào: `{requestId, accepted, item?}`. Trả `204`. `requestId` phải thuộc đúng `x-user-id`, nếu không thì trả `404`. Bản demo gửi `item` dạng `work.highlights`, `skills.tools.2`, `summaries.1` (bước gợi ý của `/draft`)…; Hoàn tác gửi `accepted: false` với `item` có đuôi `.undo`. |
 | `GET /api/cv-ai/openapi.json` | Tích hợp | Tài liệu OpenAPI. |
@@ -80,6 +80,8 @@ Các endpoint `/parse` (Phase 3) và `/review` (Phase 4) sẽ được bổ sung
 ```
 
 - Nếu bị gián đoạn giữa chừng, sự kiện cuối là `{"type":"error","code":"AI_INTERRUPTED","message":"…"}` thay cho `done`. Giao diện **bỏ** phần chữ đã nhận và cho bấm Thử lại; không ghép nửa cũ với nửa mới.
+- Nếu viết xong mà có bằng cấp hoặc trường học không có trong CV (ví dụ "Cử nhân…" khi mục Học vấn trống), sự kiện cuối là `{"type":"error","code":"AI_OUTPUT_INVALID","message":"AI đã tự thêm bằng cấp hoặc trường học…"}`. Xử lý như trên; không trừ lượt.
+- Vì vậy giao diện chỉ coi kết quả là xong khi nhận `done`.
 - Tự chuyển model chỉ xảy ra trước chữ đầu tiên, nên một câu trả lời luôn do đúng một model viết.
 - Người dùng bấm Dừng thì đóng kết nối (hủy `fetch`); cv-assist hủy luôn lệnh gọi model.
 - Backend vnejob khi chuyển tiếp stream cần tắt nén và gom response (`Cache-Control: no-transform`, `X-Accel-Buffering: no` nếu qua nginx), nếu không chữ sẽ không hiện dần.
@@ -97,6 +99,7 @@ Các endpoint `/parse` (Phase 3) và `/review` (Phase 4) sẽ được bổ sung
   - `certificate`: chứng chỉ kèm điểm, chữ tự do, ví dụ "IELTS 7.0", "TOEIC 850", "JLPT N2".
 - Nhóm kỹ năng `language` đã bỏ. Dữ liệu cũ có kỹ năng thuộc nhóm này đi qua `upgradeLegacyCv(raw)` để chuyển sang `languages[]`.
 - Bản xem trước và PDF có mục riêng `NGOẠI NGỮ` / `LANGUAGES` (`SECTION_LABELS[cv.language].languages`).
+- **Khi áp gợi ý của `/draft`:** dùng `applyDraftSelection(cv, selection)` trong `@cv-assist/cv-schema`. Chứng chỉ ngoại ngữ (`languageOfCertificate(name)` khác null) được ghi vào `languages[].certificate`: điền vào dòng ngoại ngữ đã có (nhận cả "Tiếng Anh", "English", "Anh"), hoặc thêm dòng mới với trình độ để trống. Chứng chỉ khác vào `certificates[]`. vnejob làm tương tự nếu không dùng hàm này.
 
 **Lưu ý chung cho phía UI:**
 
