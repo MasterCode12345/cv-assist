@@ -179,6 +179,39 @@ describe('POST /api/cv-ai/draft', () => {
     expect(logLines.join('\n')).not.toContain('Cử nhân');
   });
 
+  it('bỏ phương án tự thêm loại nơi làm việc ("các agency", "tập đoàn") người dùng chưa khai', async () => {
+    // Lặp lại kết quả smoke thật Phase 2.1 ("làm việc tại các agency và doanh nghiệp…")
+    const main = vi.fn<DoGenerate>(async () =>
+      jsonResult({
+        ...DRAFT_OUTPUT,
+        summaries: [
+          'Nhân sự Digital Marketing với 2 năm kinh nghiệm, từng làm việc tại các agency và doanh nghiệp.',
+          'Chuyên viên Digital Marketing, mong muốn phát triển trong môi trường tập đoàn đa quốc gia.',
+          'Nhân sự Digital Marketing với 2 năm kinh nghiệm, mong muốn đóng góp cho doanh nghiệp.',
+        ],
+      }),
+    );
+    const { app } = createAiTestContext({ doGenerate: { main } });
+    await withServer(app, async (baseUrl) => {
+      const body = AiDraftResponseSchema.parse(
+        await (
+          await postJson(baseUrl, '/api/cv-ai/draft', {
+            ...DRAFT_REQUEST,
+            industry: 'Marketing – Truyền thông',
+            specialization: 'Digital Marketing',
+            yearsOfExperience: 2,
+          })
+        ).json(),
+      );
+      expect(body.summaries).toEqual([
+        'Nhân sự Digital Marketing với 2 năm kinh nghiệm, mong muốn đóng góp cho doanh nghiệp.',
+      ]);
+    });
+    const prompt = promptText(main.mock.calls[0]![0]);
+    expect(prompt).toContain('"agency"');
+    expect(prompt).toContain('"doanh nghiệp FDI"');
+  });
+
   it('mọi phương án mục tiêu đều tự thêm bằng cấp → 502 AI_OUTPUT_INVALID, hoàn lượt', async () => {
     const main = vi.fn<DoGenerate>(async () =>
       jsonResult({

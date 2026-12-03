@@ -2,6 +2,7 @@ import { ErrorResponseSchema } from '@cv-assist/cv-schema';
 import { describe, expect, it } from 'vitest';
 import {
   TEST_API_KEY,
+  TEST_ENV,
   authHeaders,
   createAiTestContext,
   createMemoryLogger,
@@ -82,7 +83,7 @@ describe('/api/cv-ai/status', () => {
     await withServer(app, async (baseUrl) => {
       const res = await fetch(`${baseUrl}/api/cv-ai/status`, { headers: authHeaders() });
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ aiEnabled: false, quota: null });
+      expect(await res.json()).toEqual({ aiEnabled: false, quota: null, freeTier: false });
     });
   });
 
@@ -96,7 +97,11 @@ describe('/api/cv-ai/status', () => {
       });
       for (let i = 0; i < 2; i++) {
         const res = await fetch(`${baseUrl}/api/cv-ai/status`, { headers: authHeaders() });
-        expect(await res.json()).toEqual({ aiEnabled: true, quota: { limit: 5, remaining: 4 } });
+        expect(await res.json()).toEqual({
+          aiEnabled: true,
+          quota: { limit: 5, remaining: 4 },
+          freeTier: false,
+        });
         expect(res.headers.get('x-cv-ai-quota-remaining')).toBe('4');
         expect(res.headers.get('x-cv-ai-quota-limit')).toBe('5');
       }
@@ -107,6 +112,16 @@ describe('/api/cv-ai/status', () => {
         limit: 5,
         remaining: 5,
       });
+    });
+  });
+});
+
+describe('/api/cv-ai/status: key miễn phí', () => {
+  it('CV_AI_FREE_TIER=true → freeTier true (giao diện upload cảnh báo không tải CV thật)', async () => {
+    const app = createTestApp({ env: { ...TEST_ENV, CV_AI_FREE_TIER: true } });
+    await withServer(app, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/cv-ai/status`, { headers: authHeaders() });
+      expect(((await res.json()) as { freeTier: boolean }).freeTier).toBe(true);
     });
   });
 });

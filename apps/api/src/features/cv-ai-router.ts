@@ -4,6 +4,7 @@ import { buildOpenApiDocument } from '../openapi/document.js';
 import { setQuotaHeaders } from '../services/quota.js';
 import { beginAiRequest, requireAi } from './ai-request.js';
 import { aiDraftHandler } from './draft.js';
+import { parseHandler, parseUpload } from './parse/handler.js';
 import { rewriteBulletsHandler } from './rewrite-bullets.js';
 import { summaryHandler } from './summary.js';
 import type { FeatureDeps } from './deps.js';
@@ -35,7 +36,7 @@ export function createCvAiRouter(deps: FeatureDeps): Router {
         });
       }
     }
-    const body: AiStatusResponse = { aiEnabled: deps.ai !== null, quota };
+    const body: AiStatusResponse = { aiEnabled: deps.ai !== null, quota, freeTier: deps.freeTier };
     res.json(body);
   });
 
@@ -79,6 +80,14 @@ export function createCvAiRouter(deps: FeatureDeps): Router {
     requireAi(deps),
     jsonBody,
     rewriteBulletsHandler(deps),
+  );
+  // multipart (file + consent): body KHÔNG đi qua express.json; multer giữ file trong bộ nhớ
+  router.post(
+    '/parse',
+    beginAiRequest('parse', deps),
+    requireAi(deps),
+    parseUpload,
+    parseHandler(deps),
   );
   router.post('/feedback', requireAi(deps), express.json({ limit: '16kb' }), feedbackHandler(deps));
 

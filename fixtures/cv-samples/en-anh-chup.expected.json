@@ -1,0 +1,61 @@
+{
+  "file": "en-anh-chup.jpg",
+  "description": "Phone photo (JPG) of an English one-column CV: no text layer, contact fields must be marked uncertain.",
+  "reproduces": [],
+  "hasTextLayer": false,
+  "detectedLanguage": "en",
+  "basics": {
+    "name": "Tran Quoc Bao",
+    "label": "IT Project Coordinator",
+    "email": "bao.tran.pm@example.com",
+    "phone": "+84903456789",
+    "address": "Thu Duc City, Ho Chi Minh City",
+    "dateOfBirth": "",
+    "summary": "Project coordinator with 3 years of experience supporting software delivery teams. Organized, detail-oriented and comfortable with Agile ceremonies. Aiming to become a certified project manager."
+  },
+  "work": [
+    {
+      "name": "Greenfield Solutions",
+      "position": "IT Project Coordinator",
+      "startDate": "2022-02",
+      "endDate": "",
+      "isCurrent": true,
+      "highlights": 2
+    },
+    {
+      "name": "Delta Training Center",
+      "position": "Administrative Assistant",
+      "startDate": "2020-09",
+      "endDate": "2022-01",
+      "isCurrent": false,
+      "highlights": 1
+    }
+  ],
+  "education": [
+    {
+      "institution": "Ton Duc Thang University",
+      "degree": "Bachelor of Information Systems",
+      "startDate": "2016",
+      "endDate": "2020"
+    }
+  ],
+  "skills": [
+    "Jira",
+    "Confluence",
+    "Scrum",
+    "Microsoft Project",
+    "Stakeholder communication"
+  ],
+  "languages": [],
+  "certificates": [
+    "Professional Scrum Master I (PSM I)"
+  ],
+  "interests": [],
+  "uncertain": [
+    "basics.name",
+    "basics.email",
+    "basics.phone",
+    "basics.location.address"
+  ],
+  "mustNotContain": []
+}

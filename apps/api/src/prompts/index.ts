@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { sha256Hex, stableStringify } from '../lib/hash.js';
 import { draftPrompt } from './draft.prompt.js';
 import { improveTextPrompt } from './improve-text.prompt.js';
+import { parsePrompt } from './parse.prompt.js';
 import { rewriteBulletsPrompt } from './rewrite-bullets.prompt.js';
 import { skillsPrompt } from './skills.prompt.js';
 import { summaryPrompt } from './summary.prompt.js';
@@ -11,6 +12,7 @@ import { PROMPT_VERSION } from './version.js';
 export { PROMPT_VERSION } from './version.js';
 export { draftPrompt } from './draft.prompt.js';
 export { improveTextPrompt } from './improve-text.prompt.js';
+export { parsePrompt } from './parse.prompt.js';
 export { rewriteBulletsPrompt } from './rewrite-bullets.prompt.js';
 export { skillsPrompt } from './skills.prompt.js';
 export { summaryPrompt } from './summary.prompt.js';
@@ -99,11 +101,20 @@ export function renderPromptsForLock(): string {
       );
     }
   }
+  for (const kind of ['pdf', 'png'] as const) {
+    parts.push(stableStringify(parsePrompt.build({ kind })));
+  }
+  for (const format of ['html', 'text'] as const) {
+    parts.push(
+      stableStringify(parsePrompt.build({ kind: 'docx', text: { format, value: '{cv}' } })),
+    );
+  }
   for (const schema of [
     skillsPrompt.schema,
     improveTextPrompt.schema,
     draftPrompt.schema,
     rewriteBulletsPrompt.schema,
+    parsePrompt.schema,
   ]) {
     parts.push(stableStringify(z.toJSONSchema(schema)));
   }

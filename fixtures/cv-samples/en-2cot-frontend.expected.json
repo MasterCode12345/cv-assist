@@ -1,0 +1,75 @@
+{
+  "file": "en-2cot-frontend.pdf",
+  "description": "English two-column PDF with Wingdings icons; narrow column with automatic hyphenation (\"re-\\nsponsive\", \"ac-\\ncessibility\").",
+  "reproduces": [
+    "b",
+    "c"
+  ],
+  "hasTextLayer": true,
+  "detectedLanguage": "en",
+  "basics": {
+    "name": "Nguyen Hoang Long",
+    "label": "Front-end Developer",
+    "email": "long.nguyen.dev@example.com",
+    "phone": "+84935222444",
+    "address": "Hai Chau District, Da Nang",
+    "dateOfBirth": "",
+    "summary": "Front-end developer with 4 years of experience building responsive web applications with React and TypeScript for internationalization-heavy products. Comfortable working closely with designers and back-end engineers, and interested in accessibility and performance optimization."
+  },
+  "work": [
+    {
+      "name": "Blue Harbor Software",
+      "position": "Front-end Developer",
+      "startDate": "2022-01",
+      "endDate": "",
+      "isCurrent": true,
+      "highlights": 3
+    },
+    {
+      "name": "Pixel Lane Studio",
+      "position": "Junior Web Developer",
+      "startDate": "2020-07",
+      "endDate": "2021-12",
+      "isCurrent": false,
+      "highlights": 2
+    }
+  ],
+  "education": [
+    {
+      "institution": "Da Nang University of Science and Technology",
+      "degree": "Engineer's degree in Information Technology",
+      "startDate": "2015",
+      "endDate": "2020"
+    }
+  ],
+  "skills": [
+    "React",
+    "Next.js",
+    "TypeScript",
+    "JavaScript",
+    "HTML",
+    "CSS",
+    "Tailwind CSS",
+    "Jest",
+    "Playwright",
+    "Git",
+    "CI/CD"
+  ],
+  "languages": [
+    {
+      "language": "English",
+      "certificate": "TOEIC 820"
+    }
+  ],
+  "certificates": [],
+  "interests": [],
+  "uncertain": [],
+  "mustNotContain": [
+    "re- sponsive",
+    "re-sponsive",
+    "ac- cessibility",
+    "▯",
+    "",
+    ""
+  ]
+}

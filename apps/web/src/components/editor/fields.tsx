@@ -1,7 +1,7 @@
 'use client';
 
 import { LIMITS } from '@cv-assist/cv-schema';
-import { useId, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
+import { PlaceholderMarks } from './placeholder-marks';
 
 export function Field({
   label,
@@ -79,17 +80,22 @@ export function TextField({
   className?: string;
 }) {
   const id = useId();
+  const ref = useRef<HTMLInputElement>(null);
   return (
     <Field label={label} htmlFor={id} hint={hint} className={className}>
-      <Input
-        id={id}
-        type={type}
-        value={value}
-        maxLength={maxLength}
-        placeholder={placeholder}
-        autoComplete={autoComplete}
-        onChange={(event) => onChange(event.target.value)}
-      />
+      <div className="relative">
+        <Input
+          ref={ref}
+          id={id}
+          type={type}
+          value={value}
+          maxLength={maxLength}
+          placeholder={placeholder}
+          autoComplete={autoComplete}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <PlaceholderMarks value={value} target={ref} multiline={false} />
+      </div>
     </Field>
   );
 }
@@ -116,6 +122,7 @@ export function TextAreaField({
   aside?: ReactNode;
 }) {
   const id = useId();
+  const ref = useRef<HTMLTextAreaElement>(null);
   return (
     <Field
       label={label}
@@ -129,14 +136,18 @@ export function TextAreaField({
         </span>
       }
     >
-      <Textarea
-        id={id}
-        rows={rows}
-        value={value}
-        maxLength={maxLength}
-        placeholder={placeholder}
-        onChange={(event) => onChange(event.target.value)}
-      />
+      <div className="relative">
+        <Textarea
+          ref={ref}
+          id={id}
+          rows={rows}
+          value={value}
+          maxLength={maxLength}
+          placeholder={placeholder}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <PlaceholderMarks value={value} target={ref} multiline />
+      </div>
     </Field>
   );
 }
@@ -162,7 +173,9 @@ export function HighlightsField({
   aside?: ReactNode;
 }) {
   const id = useId();
+  const ref = useRef<HTMLTextAreaElement>(null);
   const count = value.filter((line) => line.trim()).length;
+  const text = value.join('\n');
   return (
     <Field
       label={label}
@@ -176,21 +189,25 @@ export function HighlightsField({
         </span>
       }
     >
-      <Textarea
-        id={id}
-        rows={Math.min(8, Math.max(3, value.length + 1))}
-        value={value.join('\n')}
-        placeholder={placeholder}
-        onChange={(event) =>
-          onChange(
-            event.target.value
-              .split('\n')
-              .slice(0, LIMITS.highlightsPerItem)
-              .map((line) => line.slice(0, LIMITS.highlight)),
-          )
-        }
-        onBlur={() => onChange(value.map((line) => line.trim()).filter(Boolean))}
-      />
+      <div className="relative">
+        <Textarea
+          ref={ref}
+          id={id}
+          rows={Math.min(8, Math.max(3, value.length + 1))}
+          value={text}
+          placeholder={placeholder}
+          onChange={(event) =>
+            onChange(
+              event.target.value
+                .split('\n')
+                .slice(0, LIMITS.highlightsPerItem)
+                .map((line) => line.slice(0, LIMITS.highlight)),
+            )
+          }
+          onBlur={() => onChange(value.map((line) => line.trim()).filter(Boolean))}
+        />
+        <PlaceholderMarks value={text} target={ref} multiline />
+      </div>
     </Field>
   );
 }

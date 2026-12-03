@@ -49,7 +49,11 @@ export function ListEditor<T extends { id: string }>({
       {items.map((item, index) => {
         const title = itemTitle(item, index);
         return (
-          <div key={item.id} className="space-y-4 rounded-xl border bg-card p-4">
+          <div
+            key={item.id}
+            data-list-item={index}
+            className="space-y-4 rounded-xl border bg-card p-4"
+          >
             <div className="flex items-center gap-2">
               <p className="mr-auto min-w-0 truncate text-sm font-semibold">{title}</p>
               <Button

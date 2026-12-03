@@ -26,6 +26,15 @@ export const LOG_FIELDS = [
   'replacedNumbers',
   'droppedItems',
   'restoredApproximations',
+  // /parse: chỉ loại file và các con số đếm, không bao giờ có nội dung CV
+  'fileKind',
+  'fileBytes',
+  'pages',
+  'hasTextLayer',
+  'removedCharacters',
+  'unwrappedFields',
+  'withheldFields',
+  'warnings',
   'port',
 ] as const;
 export type LogField = (typeof LOG_FIELDS)[number];

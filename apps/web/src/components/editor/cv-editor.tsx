@@ -6,10 +6,13 @@ import {
   TEMPLATE_OPTIONS,
   applyDraftSelection,
   createListItem,
+  fieldPathToSection,
+  findPlaceholders,
   type Basics,
   type Cv,
   type DraftSelection,
   type EditorTabId,
+  type PlaceholderHit,
   type SkillCategory,
   type Template,
 } from '@cv-assist/cv-schema';
@@ -30,6 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { toast } from 'sonner';
 import { CvAiProvider, useCvAi } from '@/components/cv-ai/ai-context';
 import { DraftSuggestions } from '@/components/cv-ai/draft-suggestions';
+import { ParseCvDialog } from '@/components/cv-ai/parse-cv-dialog';
 import { CvPreview } from '@/components/preview/cv-preview';
 import { ScaledPreview } from '@/components/preview/scaled-preview';
 import { Badge } from '@/components/ui/badge';
@@ -54,6 +58,7 @@ import { yearsLabel } from '@/data/orientation';
 import { createDraft, updateDraft } from '@/lib/drafts-client';
 import { cn } from '@/lib/utils';
 import { EditorCvContext } from './editor-context';
+import { PlaceholderCheckDialog } from './placeholder-check-dialog';
 import {
   ActivitiesForm,
   AwardsForm,
@@ -130,6 +135,8 @@ function EditorInner({
   const [savedAt, setSavedAt] = useState<string | null>(initialSavedAt ?? null);
   const [saving, setSaving] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(suggest);
+  const [parseOpen, setParseOpen] = useState(false);
+  const [placeholderHits, setPlaceholderHits] = useState<PlaceholderHit[] | null>(null);
 
   const tabsListRef = useRef<HTMLDivElement>(null);
   const tabsFade = useScrollFade(tabsListRef);
@@ -233,6 +240,17 @@ function EditorInner({
     });
   }
 
+  // ---- Up CV có sẵn ------------------------------------------------------------------------
+  function applyParsed(next: Cv) {
+    const previous = cv;
+    setCv(next);
+    setParseOpen(false);
+    changeTab('personal');
+    toast.success('Đã áp dụng dữ liệu từ CV tải lên. Hãy kiểm tra lại từng mục.', {
+      action: { label: 'Hoàn tác', onClick: () => setCv(previous) },
+    });
+  }
+
   function addSkill(name: string, category: SkillCategory): string {
     const item = createListItem('skills', { name, category });
     setCv((c) => ({ ...c, skills: [...c.skills, item] }));
@@ -248,6 +266,42 @@ function EditorInner({
       document
         .getElementById(`tab-${value}`)
         ?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }),
+    );
+  }
+
+  // ---- Xuất PDF: nhắc các placeholder [ ] còn trong CV ---------------------------------------
+  function exportPdf() {
+    const hits = findPlaceholders(cv);
+    if (hits.length > 0) setPlaceholderHits(hits);
+    else window.print();
+  }
+
+  /** Tới đúng tab và ô chứa placeholder, chọn sẵn placeholder để người dùng gõ đè. */
+  function jumpToPlaceholder(hit: PlaceholderHit) {
+    const section = fieldPathToSection(hit.field);
+    changeTab(section);
+    // Đợi tab mới hiện ra (2 khung hình) rồi mới tìm ô
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const panel = document.querySelector<HTMLElement>('[role="tabpanel"][data-state="active"]');
+        if (!panel) return;
+        const index = hit.field.split('.')[1] ?? '';
+        const scope =
+          (/^\d+$/.test(index) &&
+            panel.querySelector<HTMLElement>(`[data-list-item="${index}"]`)) ||
+          panel;
+        const field = [
+          ...scope.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'),
+        ].find((el) => el.value.includes(hit.placeholder));
+        if (!field) {
+          scope.scrollIntoView({ block: 'start', behavior: 'smooth' });
+          return;
+        }
+        field.scrollIntoView({ block: 'center' });
+        field.focus({ preventScroll: true });
+        const start = field.value.indexOf(hit.placeholder);
+        field.setSelectionRange(start, start + hit.placeholder.length);
+      }),
     );
   }
 
@@ -276,15 +330,21 @@ function EditorInner({
           <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
             <div className="min-w-0 flex-1 basis-56">
               <h1 className="text-lg font-semibold">Trình soạn CV</h1>
-              <p className="truncate text-xs text-muted-foreground">
-                {targetSummary || (
-                  <Link href="/tao-cv/ai" className="underline underline-offset-2">
-                    Chọn định hướng nghề nghiệp
-                  </Link>
-                )}
-                {' · '}
+              {/* Màn hẹp: trạng thái lưu xuống dòng riêng, không bị cắt cùng dòng định hướng */}
+              <p className="flex flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground">
+                <span className="max-w-full min-w-0 truncate max-sm:basis-full">
+                  {targetSummary || (
+                    <Link href="/tao-cv/ai" className="underline underline-offset-2">
+                      Chọn định hướng nghề nghiệp
+                    </Link>
+                  )}
+                </span>
+                <span aria-hidden className="max-sm:hidden">
+                  ·
+                </span>
                 <span
-                  className={cn(dirty && 'font-medium text-amber-700')}
+                  data-save-status
+                  className={cn('shrink-0', dirty && 'font-medium text-amber-700')}
                   suppressHydrationWarning
                 >
                   {saveStatus}
@@ -313,7 +373,8 @@ function EditorInner({
                 CV: {LANGUAGE_LABELS[cv.language]}
               </Badge>
 
-              <DropdownMenu>
+              {/* modal={false}: không gắn aria-hidden lên phần còn lại của trang khi mở menu */}
+              <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="icon" aria-label="Thêm tùy chọn">
                     <MoreHorizontalIcon />
@@ -330,21 +391,36 @@ function EditorInner({
                     CV mẫu tiếng Anh
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem disabled>
-                    <FileUpIcon /> Up CV có sẵn (sắp có)
+                  <DropdownMenuItem
+                    disabled={aiEnabled !== true}
+                    onSelect={() => setParseOpen(true)}
+                  >
+                    <FileUpIcon /> Up CV có sẵn
+                    {aiEnabled === false && (
+                      <span className="ml-auto text-xs text-muted-foreground">AI đang tắt</span>
+                    )}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
 
               <Button
                 variant="outline"
+                className="relative"
                 onClick={() => void save()}
                 disabled={saving || (!dirty && draftId !== null)}
+                {...(dirty && !saving ? { title: 'Có thay đổi chưa lưu' } : {})}
               >
                 {saving ? <Loader2Icon className="animate-spin" /> : <SaveIcon />}
                 {saving ? 'Đang lưu…' : 'Lưu bản nháp'}
+                {dirty && !saving && (
+                  <span
+                    data-unsaved-dot
+                    aria-hidden
+                    className="absolute -top-1 -right-1 size-2.5 rounded-full bg-orange-500 ring-2 ring-white"
+                  />
+                )}
               </Button>
-              <Button onClick={() => window.print()}>
+              <Button onClick={exportPdf}>
                 <FileDownIcon /> Xuất PDF
               </Button>
             </div>
@@ -504,8 +580,22 @@ function EditorInner({
         </div>
       </div>
 
+      <PlaceholderCheckDialog
+        hits={placeholderHits}
+        onOpenChange={(open) => !open && setPlaceholderHits(null)}
+        onJump={jumpToPlaceholder}
+        onExport={() => window.print()}
+      />
+      <ParseCvDialog
+        open={parseOpen}
+        onOpenChange={setParseOpen}
+        current={cv}
+        applyLabel="Áp dụng vào CV"
+        onApply={applyParsed}
+      />
+
       {/* Chỉ hiện khi in: trang A4 kích thước thật */}
-      <div className="hidden print:block">
+      <div className="hidden print:block" data-print-preview>
         <CvPreview cv={cv} />
       </div>
     </EditorCvContext.Provider>

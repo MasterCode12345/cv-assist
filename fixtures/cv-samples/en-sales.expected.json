@@ -1,0 +1,67 @@
+{
+  "file": "en-sales.txt",
+  "description": "Plain text CV in English with hard line breaks inside the summary.",
+  "reproduces": [
+    "c"
+  ],
+  "hasTextLayer": true,
+  "detectedLanguage": "en",
+  "basics": {
+    "name": "Vo Thanh Tung",
+    "label": "Senior Sales Executive",
+    "email": "tung.vo.sales@example.com",
+    "phone": "+84909876543",
+    "address": "District 7, Ho Chi Minh City",
+    "dateOfBirth": "",
+    "summary": "Senior sales executive with 6 years of B2B experience selling office equipment and software subscriptions to small and medium businesses. Strong at building long-term client relationships and coaching new team members. Seeking a key account manager role in a technology company."
+  },
+  "work": [
+    {
+      "name": "Sunrise Office Solutions",
+      "position": "Senior Sales Executive",
+      "startDate": "2021-04",
+      "endDate": "",
+      "isCurrent": true,
+      "highlights": 3
+    },
+    {
+      "name": "Mekong Tech Distribution",
+      "position": "Sales Executive",
+      "startDate": "2018-08",
+      "endDate": "2021-03",
+      "isCurrent": false,
+      "highlights": 2
+    }
+  ],
+  "education": [
+    {
+      "institution": "University of Economics and Law, VNU-HCM",
+      "degree": "Bachelor of Business Administration",
+      "startDate": "2014",
+      "endDate": "2018"
+    }
+  ],
+  "skills": [
+    "B2B sales",
+    "Negotiation",
+    "CRM (HubSpot)",
+    "Presentation",
+    "Microsoft Excel"
+  ],
+  "languages": [
+    {
+      "language": "English",
+      "certificate": ""
+    },
+    {
+      "language": "Vietnamese",
+      "certificate": ""
+    }
+  ],
+  "certificates": [],
+  "interests": [],
+  "uncertain": [],
+  "mustNotContain": [
+    "office\nequipment"
+  ]
+}

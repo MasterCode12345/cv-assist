@@ -1,6 +1,6 @@
 # cv-assist: hướng dẫn tích hợp cho vnejob
 
-> **Trạng thái:** cập nhật sau Phase 2.1 (AI hỗ trợ tạo CV, sửa chất lượng nội dung). Tài liệu được bổ sung sau mỗi phase và hoàn chỉnh ở Phase 5.
+> **Trạng thái:** cập nhật sau Phase 3 (Up CV có sẵn: `/parse`, màn xem lại, placeholder). Tài liệu được bổ sung sau mỗi phase và hoàn chỉnh ở Phase 5.
 > Thiết kế chi tiết nằm trong [PLAN.md](PLAN.md).
 > Tài liệu OpenAPI 3.1 nằm ở [openapi.json](openapi.json), sinh từ schema Zod; service đang chạy cũng phục vụ tại `GET /api/cv-ai/openapi.json`.
 
@@ -10,7 +10,9 @@
 - **Khi chưa có key trả phí: chỉ test bằng CV giả trong `fixtures/` của repo cv-assist. Tuyệt đối không dùng CV thật** của người dùng, của nhân viên, hay của chính người test.
 - Đặt ngân sách và cảnh báo chi phí trong Google Cloud Billing cho project chứa key.
 - apps/api không lưu và không log nội dung CV, email hay SĐT. Log chỉ chứa thông tin meta (tính năng, model, số token, thời gian xử lý). Phía vnejob cũng không nên log body của các request gửi sang cv-assist.
-- Trước khi upload CV để bóc tách (Phase 3) phải có dòng xin đồng ý xử lý dữ liệu. Nội dung dòng này do bộ phận pháp lý của vnejob duyệt.
+- Trước khi upload CV để bóc tách phải có dòng xin đồng ý xử lý dữ liệu. Nội dung dòng này do bộ phận pháp lý của vnejob duyệt (bản demo đang dùng câu tạm). `/parse` từ chối request không có `consent=true` (400 `CONSENT_REQUIRED`).
+- File CV tải lên chỉ nằm trong bộ nhớ của apps/api trong lúc xử lý và bị ghi đè bằng 0 ngay khi xong. Không ghi xuống đĩa, không lưu vào database. Phía vnejob cũng không nên lưu file trên đường chuyển tiếp.
+- Khi service còn dùng key miễn phí, đặt `CV_AI_FREE_TIER=true`: `/status` trả `freeTier: true` và giao diện upload phải cảnh báo không tải CV thật.
 
 ## 2. Mô hình tích hợp
 
@@ -48,24 +50,27 @@ Các lỗi phía vnejob nên xử lý riêng:
 | `AI_BUSY` | 503 | Provider quá tải hoặc chạm giới hạn số lượt mỗi phút; cv-assist đã tự thử lại 2 lần. Hiện `message` và cho bấm thử lại sau `Retry-After` giây (nếu có). Không trừ lượt. |
 | `AI_DISABLED` | 503 | Ẩn các nút AI. Nên gọi `/api/cv-ai/status` khi mở trình soạn để biết trước. |
 | `AI_TIMEOUT`, `AI_PROVIDER_ERROR`, `AI_OUTPUT_INVALID` | 504 / 502 | Hiện `message`, cho thử lại. Không trừ lượt. |
+| `CONSENT_REQUIRED` | 400 | Chỉ ở `/parse`: chưa tick đồng ý. Giao diện nên khóa nút tải lên cho tới khi tick. |
+| `FILE_TOO_LARGE` · `UNSUPPORTED_FILE` · `FILE_UNREADABLE` · `TOO_MANY_PAGES` | 413 · 415 · 422 · 422 | Chỉ ở `/parse`: hiện `message` (đã có cách khắc phục, ví dụ "File Word đời cũ (.doc) chưa được hỗ trợ. Hãy mở CV và lưu lại thành DOCX hoặc PDF…") và cho chọn file khác. Không trừ lượt. |
 | `AI_INTERRUPTED` | (sự kiện trong stream) | Chỉ có ở `/summary`, khi stream bị cắt giữa chừng. Bỏ phần chữ đã nhận, hiện `message` ("AI bị gián đoạn khi đang viết. Vui lòng bấm Thử lại.") và nút Thử lại. Không trừ lượt. |
 
-## 5. Endpoint hiện có (sau Phase 2)
+## 5. Endpoint hiện có (sau Phase 3)
 
 | Endpoint | Dùng ở bước nào | Mô tả |
 |---|---|---|
 | `GET /health` | Giám sát | `{ status, db }`; trả `503` khi database lỗi. Cần `x-api-key`. |
-| `GET /api/cv-ai/status` | Khi mở trình soạn | `{ aiEnabled, quota: {limit, remaining} \| null }`: có hiện các nút AI hay không và số lượt còn lại hôm nay của `x-user-id` (cũng có trong header `x-cv-ai-quota-*`). Không trừ lượt. Dùng để hiện "Còn N lượt hôm nay" ngay khi mở trang. |
+| `GET /api/cv-ai/status` | Khi mở trình soạn | `{ aiEnabled, quota: {limit, remaining} \| null, freeTier }`: có hiện các nút AI hay không và số lượt còn lại hôm nay của `x-user-id` (cũng có trong header `x-cv-ai-quota-*`). `freeTier: true` khi service đang dùng key miễn phí (`CV_AI_FREE_TIER`), khi đó hộp thoại upload phải cảnh báo không tải CV thật. Không trừ lượt. Dùng để hiện "Còn N lượt hôm nay" ngay khi mở trang. |
 | `POST /api/cv-ai/draft` | Ngay sau "Tiếp tục với AI" (bước gợi ý đầu tiên) | Vào: `{industry, specialization, yearsOfExperience, language, template}`. Ra: `{requestId, titles[], summaries[] (2–3 phương án), skills{professional[], tools[], soft[]}, certifications[{name, issuer}], model, fallbackFrom}`. Chỉ điền vào CV những gì người dùng chọn. Phương án mục tiêu tự thêm bằng cấp/trường học bị code bỏ; không còn phương án nào thì trả 502 `AI_OUTPUT_INVALID` (không trừ lượt). Chứng chỉ ngoại ngữ trong `certifications` (IELTS, TOEIC, JLPT…) nên điền vào mục Ngoại ngữ, xem `applyDraftSelection` bên dưới. |
 | `POST /api/cv-ai/skills` | Tab Kỹ năng (chip gợi ý) | Vào: `{industry, specialization, yearsOfExperience, language, existingSkills[]}`. Ra: `{requestId, professional[], tools[], soft[], cached, model, fallbackFrom}`. Kỹ năng đã có (kể cả biến thể gần trùng như "Excel nâng cao" ≈ "Excel"), tên ngành và tên chuyên môn bị loại khỏi kết quả. Trúng cache thì không trừ lượt. |
 | `POST /api/cv-ai/summary` | Nút "Gợi ý bằng AI" ở mục tiêu nghề nghiệp | Vào: `{cv: CvCompact, targetTitle, tone: professional \| friendly \| confident, language}`. Ra: **stream NDJSON**, xem mục "Stream của /summary" bên dưới. |
 | `POST /api/cv-ai/rewrite-bullets` | Nút "Gợi ý bằng AI" ở ô gạch đầu dòng của Kinh nghiệm và Dự án | Vào: `{section: experience \| project, title, organization, text (≤ 3000 ký tự), language}`. Ra: `{requestId, bullets[], hasPlaceholders, model, fallbackFrom}`. Số liệu không có trong `text` bị code thay bằng `[X%]` / `[X]`; số được ghi là ước lượng ("khoảng 50 triệu") thì giữ từ ước lượng; kết quả nêu chung chung được thêm placeholder. Có placeholder thì `hasPlaceholders = true` và giao diện nên nhắc "Có chỗ cần bạn tự điền số liệu". |
 | `POST /api/cv-ai/improve-text` | Menu "Cải thiện" của mục tiêu nghề nghiệp và các ô mô tả (kinh nghiệm, dự án, hoạt động) | Vào: `{text (≤ 3000 ký tự), action: fix \| professional \| shorten \| translate, language}`. Với `translate`, `language` là **ngôn ngữ đích** (placeholder cũng được dịch, ví dụ `[số năm]` → `[number of years]`); với `fix`, văn bản giữ nguyên ngôn ngữ gốc. Ra: `{requestId, text, model, fallbackFrom}`. |
 | `POST /api/cv-ai/feedback` | Khi người dùng bấm Dùng / Bỏ / Hoàn tác | Vào: `{requestId, accepted, item?}`. Trả `204`. `requestId` phải thuộc đúng `x-user-id`, nếu không thì trả `404`. Bản demo gửi `item` dạng `work.highlights`, `skills.tools.2`, `summaries.1` (bước gợi ý của `/draft`)…; Hoàn tác gửi `accepted: false` với `item` có đuôi `.undo`. |
+| `POST /api/cv-ai/parse` | "Up CV có sẵn" ở `/tao-cv` và trong trình soạn | **multipart**: `file` (PDF, DOCX, TXT, PNG, JPG; ≤ 5 MB; PDF ≤ `CV_AI_PARSE_MAX_PAGES` trang) và `consent=true`. Ra: `{requestId, cv, detectedLanguage, warnings[], uncertainFields[], source, model, fallbackFrom}`. Kết quả **không** được tự ghi vào CV: hiện màn xem lại, người dùng chọn rồi mới áp dụng. Xem mục "/parse" bên dưới. |
 | `GET /api/cv-ai/openapi.json` | Tích hợp | Tài liệu OpenAPI. |
 | `/api/cv-drafts` (GET, POST) và `/api/cv-drafts/{id}` (GET, PUT, DELETE) | **Chỉ cho bản demo** | Lưu bản nháp; vnejob dùng hệ lưu trữ của mình. |
 
-Các endpoint `/parse` (Phase 3) và `/review` (Phase 4) sẽ được bổ sung sau.
+Endpoint `/review` (Phase 4) sẽ được bổ sung sau.
 
 ### Stream của /summary
 
@@ -86,6 +91,58 @@ Các endpoint `/parse` (Phase 3) và `/review` (Phase 4) sẽ được bổ sung
 - Người dùng bấm Dừng thì đóng kết nối (hủy `fetch`); cv-assist hủy luôn lệnh gọi model.
 - Backend vnejob khi chuyển tiếp stream cần tắt nén và gom response (`Cache-Control: no-transform`, `X-Accel-Buffering: no` nếu qua nginx), nếu không chữ sẽ không hiện dần.
 - Kiểu dữ liệu của từng sự kiện: `SummaryStreamEventSchema` trong `@cv-assist/cv-schema`.
+
+### /parse: bóc tách CV có sẵn
+
+**Request** (multipart/form-data, tên trường trong `PARSE_FORM_FIELDS`):
+
+| Trường | Giá trị |
+|---|---|
+| `file` | Một file CV. Loại thật xác định bằng magic bytes, không theo đuôi file hay MIME. Nhận PDF, DOCX, TXT (UTF-8 / UTF-16 có BOM), PNG, JPG. |
+| `consent` | Phải là chuỗi `true`. |
+
+- Backend vnejob khi chuyển tiếp cần cho qua body khoảng 6 MB (file 5 MB cộng phần đầu multipart).
+- Thời gian xử lý thường 3–6 giây. cv-assist đặt giới hạn 60 giây cho model chính (tính cả các lần thử lại), cộng 45 giây nếu phải chuyển model. Timeout phía vnejob nên đặt ít nhất 110 giây.
+- **Kiểm tra trước trên trình duyệt:** `checkParseFile({name, size})` trong `@cv-assist/cv-schema` trả câu lỗi tiếng Việt (giống hệt câu của server, lấy từ `PARSE_FILE_MESSAGES`) hoặc `null`. `PARSE_ACCEPT` là giá trị cho thuộc tính `accept` của `<input type="file">`.
+
+**Response:**
+
+- `cv`: `CvSchema` đầy đủ, đã làm sạch (bỏ ký tự icon / "▯", nối dòng bị ngắt giữa câu, ngày `YYYY-MM`, SĐT `+84…`). `cv.language` là ngôn ngữ nhận diện được. Không có ảnh đại diện.
+- `detectedLanguage`: `vi | en`. Đặt vào `cv.language`; người dùng vẫn đổi được ở màn xem lại.
+- `warnings[]`: `{code, message, field?}`. `message` là câu tiếng Việt hiện thẳng cho người dùng. Mã nằm trong `PARSE_WARNING_CODES` (`ADDRESS_SUSPICIOUS`, `EMAIL_MISMATCH`, `NO_TEXT_LAYER`, `PHOTO_NOT_IMPORTED`, `DATE_UNREADABLE`…).
+- `uncertainFields[]`: `{field, value, reason, applied}`.
+  - `applied: false`: giá trị **bị giữ lại, không có trong `cv`**. Ví dụ: địa chỉ có dấu hiệu bị nhận nhầm, email/SĐT không khớp với file, họ tên/email/SĐT/địa chỉ đọc từ ảnh chụp. Màn xem lại hiện `value` kèm `reason` và ô "Vẫn dùng"; người dùng phải tick thì giá trị mới được dùng.
+  - `applied: true`: giá trị đã có trong `cv`, chỉ cần tô màu kèm `reason` để người dùng kiểm tra (ví dụ tên công ty không tìm thấy trong file).
+- `source`: `{kind, pages, hasTextLayer}`. `hasTextLayer: false` (ảnh chụp, PDF scan) nghĩa là không có gì để đối chiếu, nên kiểm tra kỹ hơn.
+
+**Áp dụng vào CV:** giao diện **không bao giờ ghi vào CV trước khi người dùng xác nhận**. Các hàm thuần trong `@cv-assist/cv-schema` (có test):
+
+- `PARSE_SECTIONS`, `PARSE_SECTION_LABELS`: các mục ở màn xem lại (Thông tin cá nhân, Mục tiêu nghề nghiệp, Kinh nghiệm…).
+- `defaultParseChoices(current, parsed)`: lựa chọn mặc định của từng mục.
+  - File không có mục đó: Bỏ qua.
+  - CV hiện tại trống mục đó: Ghi đè.
+  - Cả hai cùng có: Gộp, để không mất dữ liệu cũ.
+- `applyParsedCv(current, parsed, {choices, language, acceptedUncertain})`: trả CV mới, không sửa `current`. Mẫu CV, định hướng và ảnh đại diện của CV hiện tại được giữ.
+  - `acceptedUncertain` là các mục `applied: false` mà người dùng đã tick "Vẫn dùng".
+  - Mục không có trong `choices` được bỏ qua.
+  - Ghi đè một mục mà file không có dữ liệu thì giữ nguyên dữ liệu cũ.
+- `fieldPathToParseSection(path)`: đường dẫn trường đổi sang mục ở màn xem lại (`basics.summary` → `summary`, `work.0.name` → `work`), dùng để đặt `warnings` / `uncertainFields` vào đúng mục.
+
+Sau khi áp dụng, nên cho Hoàn tác (bản demo hiện toast kèm nút Hoàn tác) và gửi `/feedback` với `accepted: true`. Người dùng hủy ở màn xem lại thì gửi `accepted: false`.
+
+### Placeholder `[…]` trong CV
+
+Các gợi ý AI có thể để lại chỗ cần người dùng tự điền, ví dụ `[X%]`, `[tên công ty]`, `[số năm]`. Hàm trong `@cv-assist/cv-schema`:
+
+- `PLACEHOLDER_PATTERN`, `hasPlaceholder(text)`, `splitPlaceholders(text)`: tách chuỗi thành các đoạn `{text, placeholder}` để tô màu.
+- `findPlaceholders(cv)`: trả `{field, placeholder, context}[]` trên mọi trường chữ của CV.
+
+Bản demo dùng các hàm này để:
+
+- tô vàng placeholder trong ô nhập và bản xem trước trên màn hình (bản in không tô);
+- khi bấm "Xuất PDF" mà CV còn placeholder thì hỏi lại "CV còn N chỗ cần điền". Bấm vào từng chỗ để nhảy tới đúng ô; vẫn cho xuất nếu người dùng muốn.
+
+Phase 4 `/review` sẽ dùng `findPlaceholders` cho check "không còn placeholder".
 
 ### Dữ liệu CV gửi cho /summary: `CvCompact`
 
@@ -116,7 +173,8 @@ Các endpoint `/parse` (Phase 3) và `/review` (Phase 4) sẽ được bổ sung
 ### Hạn mức
 
 - Mỗi `x-user-id` có `CV_AI_DAILY_LIMIT_PER_USER` lượt mỗi ngày (mặc định 30), dùng chung cho mọi tính năng AI. Ngày tính theo giờ Việt Nam.
-- **Không tính lượt:** trúng cache, lỗi do provider (`AI_BUSY`, `AI_PROVIDER_ERROR`, `AI_OUTPUT_INVALID`, `AI_TIMEOUT`, `AI_INTERRUPTED`), và dữ liệu không hợp lệ.
+- **Không tính lượt:** trúng cache, lỗi do provider (`AI_BUSY`, `AI_PROVIDER_ERROR`, `AI_OUTPUT_INVALID`, `AI_TIMEOUT`, `AI_INTERRUPTED`), và dữ liệu không hợp lệ (kể cả file sai loại, quá lớn, quá số trang hay thiếu `consent` của `/parse`).
+- **`/parse`:** mỗi lần bóc tách thành công tính một lượt, như mọi tính năng khác.
 - **Vẫn tính lượt:** người dùng tự bấm Dừng khi `/summary` đã bắt đầu trả chữ (model đã chạy).
 - Bộ đếm tăng bằng một câu lệnh nguyên tử trong Postgres, nên nhiều request cùng lúc không vượt hạn mức (đã có test tích hợp).
 
@@ -127,6 +185,7 @@ Các endpoint `/parse` (Phase 3) và `/review` (Phase 4) sẽ được bổ sung
 - `/skills` và `/draft` chỉ gửi ngành, chuyên môn, nhóm số năm (và mẫu CV với `/draft`).
 - `/improve-text` và `/rewrite-bullets` gửi đúng đoạn văn người dùng chọn (kèm vị trí và tên công ty/dự án với `/rewrite-bullets`).
 - `/summary` gửi `CvCompact` (không có thông tin liên hệ hay định danh) cùng chức danh mục tiêu.
+- `/parse` buộc phải gửi **cả file CV** (gồm họ tên, email, SĐT, địa chỉ), vì đó là việc cần làm: PDF và ảnh gửi nguyên file, DOCX gửi bản HTML (bỏ ảnh), TXT gửi nội dung chữ. Đây là lý do cần dòng xin đồng ý và key trả phí. Log chỉ ghi loại file, dung lượng, số trang và các con số đếm (số ký tự lỗi đã xóa, số trường bị giữ lại…).
 
 ## 6. Ghi chú cho vnejob: lỗi d và e trên site hiện tại
 
@@ -157,9 +216,17 @@ Các component trong `apps/web/src/components/cv-ai/` chỉ phụ thuộc vào s
 | `ai-bullets.tsx` | Nút "Gợi ý bằng AI" cho ô gạch đầu dòng (`/rewrite-bullets`). |
 | `skill-suggestions.tsx` | Chip kỹ năng theo ba nhóm; bấm chip là thêm, có Hoàn tác. |
 | `draft-suggestions.tsx` | Bước gợi ý sau "Tiếp tục với AI": chọn chức danh, một mục tiêu, các kỹ năng, chứng chỉ; "Áp dụng lựa chọn" / "Bỏ qua". |
+| `parse-cv-dialog.tsx` | `ParseCvDialog`: hộp thoại "Up CV có sẵn" gồm bước tải lên (kéo thả, dòng xin đồng ý, cảnh báo key miễn phí, thanh tiến độ) và màn xem lại (Ghi đè / Gộp / Bỏ qua từng mục, trường chưa chắc, "Vẫn dùng", chọn ngôn ngữ). Nhận `current` và trả CV mới qua `onApply`; nhãn nút áp dụng truyền vào (`applyLabel`). |
+
+`client.ts` có thêm `parse(file, {consent, onProgress, signal})`. Hàm này dùng `XMLHttpRequest` (vì `fetch` chưa báo được tiến độ tải lên), báo tiến độ dạng `{phase: 'upload' | 'processing', percent}` và trả lỗi `CvAiError` như các hàm khác. `ai-context.tsx` giữ thêm `freeTier` đọc từ `/status`.
+
+Hai component phụ cho placeholder nằm trong `apps/web/src/components/editor/` (gắn với form của bản demo, chép nếu vnejob muốn cùng hành vi):
+
+- `placeholder-marks.tsx`: lớp phủ tô vàng `[…]` trong ô nhập;
+- `placeholder-check-dialog.tsx`: hộp thoại "CV còn N chỗ cần điền" trước khi xuất PDF.
 
 ## 8. Sẽ bổ sung
 
 - Bảng "bước trong luồng của vnejob ↔ API cần gọi" (hoàn chỉnh ở Phase 5).
 - Bảng map dữ liệu giữa `CvSchema` và model CV của vnejob; cột phía vnejob để team vnejob điền (xem trước bản thiết kế schema ở PLAN.md §3).
-- `/parse` (Phase 3) và `/review` (Phase 4).
+- `/review` (Phase 4).

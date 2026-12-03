@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { findUnsupportedCredentials } from '../../src/services/credential-guard.js';
+import {
+  findUnsupportedCredentials,
+  findUnsupportedWorkplaceTypes,
+} from '../../src/services/credential-guard.js';
 import { EXPERIENCE_LEVEL } from '../../src/prompts/shared/skills-rules.js';
 
 const DRAFT_INPUT = ['Marketing – Truyền thông', 'Digital Marketing', '2', EXPERIENCE_LEVEL['1-2']];
@@ -69,6 +72,38 @@ describe('chặn bằng cấp / trường học tự thêm', () => {
       findUnsupportedCredentials('Kỹ sư cầu đường với 5 năm kinh nghiệm thi công.', [
         'Xây dựng',
         'Kỹ sư cầu đường',
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe('chặn loại nơi làm việc tự thêm', () => {
+  it.each([
+    ['Từng làm việc tại các agency và doanh nghiệp.', ['agency']],
+    [
+      'Mong muốn phát triển trong môi trường tập đoàn đa quốc gia.',
+      ['corporation', 'multinational'],
+    ],
+    ['Kinh nghiệm tại startup công nghệ và doanh nghiệp FDI.', ['startup', 'fdi']],
+    [
+      'Experienced in fast-paced start-ups and multinational corporations.',
+      ['corporation', 'startup', 'multinational'],
+    ],
+  ])('%s → %j', (output, expected) => {
+    expect(findUnsupportedWorkplaceTypes(output, DRAFT_INPUT).sort()).toEqual([...expected].sort());
+  });
+
+  it('không báo với "doanh nghiệp"/"công ty" trung tính, placeholder, hoặc khi người dùng đã khai', () => {
+    for (const ok of [
+      'Mong muốn đóng góp cho doanh nghiệp bằng các chiến dịch hiệu quả.',
+      'Mong muốn phát triển tại [tên công ty / agency].',
+      'Hỗ trợ đội ngũ kinh doanh đạt mục tiêu doanh số.',
+    ]) {
+      expect(findUnsupportedWorkplaceTypes(ok, DRAFT_INPUT)).toEqual([]);
+    }
+    expect(
+      findUnsupportedWorkplaceTypes('3 năm kinh nghiệm tại agency quảng cáo.', [
+        'Account Executive tại Agency ABC',
       ]),
     ).toEqual([]);
   });

@@ -5,6 +5,7 @@ import type {
 } from '@ai-sdk/provider';
 import { simulateReadableStream } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
+import { MOCK_PARSED_CV } from './mock-parse.js';
 
 /*
  * Provider GIẢ LẬP (CV_AI_PROVIDER=mock): trả nội dung mẫu cố định, không gọi mạng, không cần key.
@@ -43,6 +44,9 @@ function mockJson(prompt: string): unknown {
   const data = userData(prompt);
   const en = isEnglish(prompt);
   const specialization = field(data, 'Specialization') || (en ? 'Specialist' : 'Chuyên viên');
+
+  // /parse: CV mẫu có cố ý ba lỗi a, b, c (xem mock-parse.ts)
+  if (prompt.includes('You extract the content of an existing CV')) return MOCK_PARSED_CV;
 
   if (prompt.includes('career objective drafts')) {
     return {

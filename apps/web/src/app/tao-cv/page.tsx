@@ -1,7 +1,7 @@
-import { FileUpIcon, SparklesIcon } from 'lucide-react';
+import { SparklesIcon } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Badge } from '@/components/ui/badge';
+import { UploadCvCard } from '@/components/create/upload-cv-card';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -25,28 +25,7 @@ export default function CreateCvPage() {
       </div>
 
       <div className="grid gap-5 md:grid-cols-2">
-        <Card className="relative">
-          <CardHeader>
-            <span className="mb-2 grid size-11 place-items-center rounded-xl bg-muted text-muted-foreground">
-              <FileUpIcon className="size-5" />
-            </span>
-            <CardTitle className="flex items-center gap-2 text-lg">
-              Up CV có sẵn <Badge variant="secondary">Sắp có</Badge>
-            </CardTitle>
-            <CardDescription>
-              Tải lên file PDF, DOCX, TXT hoặc ảnh chụp CV. Hệ thống tự bóc tách thông tin để bạn
-              xem lại và chỉnh sửa.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="text-sm text-muted-foreground">
-            Hỗ trợ file tối đa 5 MB.
-          </CardContent>
-          <CardFooter>
-            <Button variant="outline" disabled className="w-full sm:w-auto">
-              Tải CV lên
-            </Button>
-          </CardFooter>
-        </Card>
+        <UploadCvCard />
 
         <Card className="relative border-brand/40 ring-1 ring-brand/20">
           <CardHeader>

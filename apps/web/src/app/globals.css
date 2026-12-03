@@ -118,9 +118,36 @@
   body {
     background: #ffffff;
   }
+  /* Hộp thoại (ví dụ "CV còn N chỗ cần điền") không bao giờ lọt vào bản in */
+  [data-slot='dialog-overlay'],
+  [data-slot='dialog-content'],
+  [data-sonner-toaster] {
+    display: none !important;
+  }
   .cv-page {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
     box-shadow: none !important;
+  }
+}
+
+/* Thanh tiến độ không xác định (đang phân tích CV sau khi đã tải file lên). */
+@keyframes parse-indeterminate {
+  from {
+    left: -33%;
+  }
+  to {
+    left: 100%;
+  }
+}
+.parse-indeterminate {
+  animation: parse-indeterminate 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .parse-indeterminate {
+    animation: none;
+    left: 0;
+    width: 100%;
+    opacity: 0.6;
   }
 }

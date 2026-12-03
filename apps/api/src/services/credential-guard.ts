@@ -65,3 +65,43 @@ export function findUnsupportedCredentials(output: string, inputs: readonly stri
     (c) => found.has(c.id) && !given.has(c.id) && !(c.impliedBy ?? []).some((id) => given.has(id)),
   ).map((c) => c.id);
 }
+
+/**
+ * Loại / quy mô nơi làm việc model hay tự thêm ("làm việc tại các agency", "môi trường tập đoàn").
+ * Cùng cách kiểm như bằng cấp: chỉ được có khi input đã nhắc tới. Ngành của nơi làm việc
+ * ("công ty bán lẻ") khó phân biệt với ngành của ứng viên nên chỉ dựa vào prompt.
+ */
+const WORKPLACE_TYPES: readonly Concept[] = [
+  { id: 'agency', terms: ['agency', 'agencies', 'công ty quảng cáo', 'công ty truyền thông'] },
+  { id: 'corporation', terms: ['tập đoàn', 'corporation', 'corporations', 'conglomerate'] },
+  { id: 'startup', terms: ['startup', 'startups', 'start-up', 'start-ups', 'khởi nghiệp'] },
+  { id: 'fdi', terms: ['fdi', 'vốn nước ngoài', 'công ty nước ngoài', 'doanh nghiệp nước ngoài'] },
+  { id: 'multinational', terms: ['đa quốc gia', 'multinational', 'multinationals', 'mnc', 'mncs'] },
+  { id: 'state-owned', terms: ['nhà nước', 'state-owned'] },
+  { id: 'sme', terms: ['sme', 'smes', 'vừa và nhỏ', 'nhỏ và vừa'] },
+];
+
+const WORKPLACE_PATTERNS = new Map(
+  WORKPLACE_TYPES.map((concept) => [
+    concept.id,
+    new RegExp(
+      `(?<![\\p{L}\\p{N}])(?:${concept.terms.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}])`,
+      'iu',
+    ),
+  ]),
+);
+
+function workplaceTypesIn(text: string): Set<string> {
+  const clean = stripPlaceholders(text);
+  return new Set(
+    WORKPLACE_TYPES.filter((c) => WORKPLACE_PATTERNS.get(c.id)!.test(clean)).map((c) => c.id),
+  );
+}
+
+/** Các loại nơi làm việc có trong `output` mà input không nhắc tới. Mảng rỗng = dùng được. */
+export function findUnsupportedWorkplaceTypes(output: string, inputs: readonly string[]): string[] {
+  const found = workplaceTypesIn(output);
+  if (found.size === 0) return [];
+  const given = workplaceTypesIn(inputs.join('\n'));
+  return [...found].filter((id) => !given.has(id));
+}

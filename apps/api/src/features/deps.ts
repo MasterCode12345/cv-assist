@@ -12,4 +12,8 @@ export interface FeatureDeps {
   quota: QuotaService;
   quotaLimit: number;
   cacheTtlDays: number;
+  /** /parse: số trang PDF tối đa (CV_AI_PARSE_MAX_PAGES). */
+  parseMaxPages: number;
+  /** Đang dùng key miễn phí (CV_AI_FREE_TIER): giao diện cảnh báo không tải CV thật. */
+  freeTier: boolean;
 }

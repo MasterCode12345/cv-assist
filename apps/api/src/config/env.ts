@@ -57,6 +57,11 @@ export const EnvSchema = z
     CV_AI_DAILY_LIMIT_PER_USER: z.coerce.number().int().min(0).max(10_000).default(30),
     CV_AI_CACHE_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
     CV_AI_PARSE_MAX_PAGES: z.coerce.number().int().min(1).max(50).default(5),
+    /**
+     * true khi đang dùng key MIỄN PHÍ của provider (nội dung gửi lên có thể bị dùng để cải thiện
+     * sản phẩm): giao diện upload hiện cảnh báo "không tải CV thật". Trả qua GET /status.
+     */
+    CV_AI_FREE_TIER: booleanString.default(false),
   })
   .superRefine((env, ctx) => {
     if (env.CV_AI_PROVIDER === 'mock' && env.NODE_ENV === 'production') {

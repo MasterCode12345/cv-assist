@@ -7,6 +7,8 @@ interface CvAiContextValue {
   client: CvAiClient;
   /** null = đang kiểm tra; false = AI đang tắt (ẩn mọi nút AI). */
   enabled: boolean | null;
+  /** Bản demo dùng key miễn phí (CV_AI_FREE_TIER): nhắc không tải CV thật. */
+  freeTier: boolean;
   quota: { remaining: number; limit: number } | null;
 }
 
@@ -15,6 +17,7 @@ const CvAiContext = createContext<CvAiContextValue | null>(null);
 /** Bọc trình soạn: kiểm tra /api/cv-ai/status một lần và theo dõi số lượt AI còn lại. */
 export function CvAiProvider({ children, baseUrl }: { children: ReactNode; baseUrl?: string }) {
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [freeTier, setFreeTier] = useState(false);
   const [quota, setQuota] = useState<CvAiContextValue['quota']>(null);
   const client = useMemo(
     () =>
@@ -29,14 +32,22 @@ export function CvAiProvider({ children, baseUrl }: { children: ReactNode; baseU
     let active = true;
     client
       .status()
-      .then((status) => active && setEnabled(status.aiEnabled))
+      .then((status) => {
+        if (!active) return;
+        setEnabled(status.aiEnabled);
+        setFreeTier(status.freeTier);
+      })
       .catch(() => active && setEnabled(false));
     return () => {
       active = false;
     };
   }, [client]);
 
-  return <CvAiContext.Provider value={{ client, enabled, quota }}>{children}</CvAiContext.Provider>;
+  return (
+    <CvAiContext.Provider value={{ client, enabled, freeTier, quota }}>
+      {children}
+    </CvAiContext.Provider>
+  );
 }
 
 export function useCvAi(): CvAiContextValue {

@@ -5,12 +5,15 @@ import {
   ErrorResponseSchema,
   HEADERS,
   ImproveTextResponseSchema,
+  PARSE_FORM_FIELDS,
+  ParseResponseSchema,
   RewriteBulletsResponseSchema,
   SkillsResponseSchema,
   SummaryStreamEventSchema,
   type AiDraftRequest,
   type ErrorCode,
   type ImproveTextRequest,
+  type ParseResponse,
   type RewriteBulletsRequest,
   type SkillsRequestInput,
   type SummaryRequestInput,
@@ -42,6 +45,13 @@ export interface CvAiClientOptions {
   baseUrl?: string;
   /** Gọi mỗi khi biết số lượt AI còn lại trong ngày (header x-cv-ai-quota-remaining). */
   onQuota?: (remaining: number, limit: number) => void;
+}
+
+export interface ParseProgress {
+  /** 'upload': đang gửi file (có phần trăm) · 'processing': đã gửi xong, máy chủ đang bóc tách. */
+  phase: 'upload' | 'processing';
+  /** 0–100 khi đang gửi file; null khi trình duyệt không báo được tổng dung lượng. */
+  percent: number | null;
 }
 
 export interface SummaryStreamResult {
@@ -167,6 +177,83 @@ export function createCvAiClient(options: CvAiClientOptions = {}) {
       }
       // Stream đóng mà không có sự kiện "done": coi như bị gián đoạn
       throw new CvAiError('AI_INTERRUPTED', ERROR_MESSAGES_VI.AI_INTERRUPTED, res.status);
+    },
+
+    /**
+     * Bóc tách CV có sẵn (POST multipart /cv-ai/parse). Dùng XMLHttpRequest để có tiến độ tải lên
+     * (fetch chưa báo được). `consent` phải là true (người dùng đã tick đồng ý). Kết quả KHÔNG tự
+     * ghi vào CV: hiện màn xem lại rồi mới áp dụng bằng `applyParsedCv`.
+     */
+    parse(
+      file: Blob & { name?: string },
+      handlers: { consent: boolean; onProgress?: (p: ParseProgress) => void; signal?: AbortSignal },
+    ): Promise<ParseResponse> {
+      return new Promise((resolve, reject) => {
+        if (handlers.signal?.aborted) {
+          reject(new CvAiError('CANCELLED', 'Đã dừng.', 0));
+          return;
+        }
+        const form = new FormData();
+        form.set(PARSE_FORM_FIELDS.consent, handlers.consent ? 'true' : 'false');
+        form.set(PARSE_FORM_FIELDS.file, file, file.name ?? 'cv');
+
+        const xhr = new XMLHttpRequest();
+        const onAbort = () => xhr.abort();
+        handlers.signal?.addEventListener('abort', onAbort, { once: true });
+        const done = () => handlers.signal?.removeEventListener('abort', onAbort);
+
+        xhr.open('POST', `${baseUrl}/cv-ai/parse`);
+        xhr.responseType = 'text';
+        xhr.upload.onprogress = (event) => {
+          handlers.onProgress?.({
+            phase: 'upload',
+            percent: event.lengthComputable ? Math.round((event.loaded / event.total) * 100) : null,
+          });
+        };
+        xhr.upload.onload = () => handlers.onProgress?.({ phase: 'processing', percent: 100 });
+        xhr.onabort = () => {
+          done();
+          reject(new CvAiError('CANCELLED', 'Đã dừng.', 0));
+        };
+        xhr.onerror = () => {
+          done();
+          reject(new CvAiError('NETWORK_ERROR', NETWORK_MESSAGE, 0));
+        };
+        xhr.onload = () => {
+          done();
+          const headers = new Headers();
+          for (const name of [HEADERS.quotaRemaining, HEADERS.quotaLimit]) {
+            const value = xhr.getResponseHeader(name);
+            if (value !== null) headers.set(name, value);
+          }
+          readQuota(headers);
+          let body: unknown = null;
+          try {
+            body = JSON.parse(xhr.responseText);
+          } catch {
+            // để null: báo lỗi chung bên dưới
+          }
+          if (xhr.status < 200 || xhr.status >= 300) {
+            const parsed = ErrorResponseSchema.safeParse(body);
+            if (parsed.success) {
+              const { code, message, details } = parsed.data.error;
+              reject(new CvAiError(code, message, xhr.status, details));
+            } else {
+              reject(new CvAiError('INTERNAL_ERROR', ERROR_MESSAGES_VI.INTERNAL_ERROR, xhr.status));
+            }
+            return;
+          }
+          const parsed = ParseResponseSchema.safeParse(body);
+          if (!parsed.success) {
+            reject(
+              new CvAiError('AI_OUTPUT_INVALID', ERROR_MESSAGES_VI.AI_OUTPUT_INVALID, xhr.status),
+            );
+            return;
+          }
+          resolve(parsed.data);
+        };
+        xhr.send(form);
+      });
     },
 
     /** Ghi nhận Dùng / Bỏ. Không chặn giao diện; lỗi bị bỏ qua. */

@@ -136,6 +136,10 @@ export const AiStatusResponseSchema = z
         description:
           'Số lượt AI hôm nay của x-user-id (null khi AI tắt hoặc chưa đọc được). Cũng có trong header x-cv-ai-quota-*.',
       }),
+    freeTier: z.boolean().meta({
+      description:
+        'true khi service đang dùng key MIỄN PHÍ của provider (CV_AI_FREE_TIER): giao diện upload phải cảnh báo không tải CV thật.',
+    }),
   })
   .meta({ id: 'AiStatusResponse' });
 export type AiStatusResponse = z.output<typeof AiStatusResponseSchema>;

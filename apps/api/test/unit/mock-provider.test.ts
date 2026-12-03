@@ -2,6 +2,7 @@ import {
   AiDraftResponseSchema,
   IMPROVE_ACTIONS,
   ImproveTextResponseSchema,
+  ParseResponseSchema,
   RewriteBulletsResponseSchema,
   SkillsResponseSchema,
   SummaryStreamEventSchema,
@@ -15,6 +16,7 @@ import { createModelRegistry } from '../../src/ai/providers.js';
 import { parseEnv } from '../../src/config/env.js';
 import { createLogger } from '../../src/lib/logger.js';
 import { TEST_ENV, postJson, withServer } from '../helpers/app.js';
+import { fixture, postParse } from '../helpers/files.js';
 import { createMemoryStores } from '../helpers/memory-stores.js';
 
 /*
@@ -49,6 +51,7 @@ describe('provider giả lập (mock)', () => {
       parseEnv({
         ...env,
         CV_AI_ENABLED: 'true',
+        CV_AI_FREE_TIER: 'false',
         NODE_ENV: 'production',
       } as unknown as NodeJS.ProcessEnv),
     ).toThrow(/mock/);
@@ -117,6 +120,22 @@ describe('provider giả lập (mock)', () => {
       expect(events[0]).toMatchObject({ type: 'start', model: 'mock-main' });
       expect(events.at(-1)).toMatchObject({ type: 'done' });
       expect(events.filter((e) => e.type === 'delta').length).toBeGreaterThan(5);
+
+      // /parse: mock cố ý trả đủ ba lỗi a, b, c; lớp xử lý bằng code phải sửa hết
+      const parsed = ParseResponseSchema.parse(
+        await (
+          await postParse(baseUrl, {
+            bytes: fixture('vi-2cot-marketing.pdf'),
+            name: 'vi-2cot-marketing.pdf',
+          })
+        ).json(),
+      );
+      expect(parsed.model).toBe('mock-main');
+      expect(parsed.cv.basics.name).toBe('Lê Thị Mai');
+      expect(parsed.cv.basics.location.address).toBe('');
+      expect(parsed.uncertainFields.map((u) => u.field)).toContain('basics.location.address');
+      expect(JSON.stringify(parsed.cv)).not.toMatch(/[\uE000-\uF8FF\u25AF]/u);
+      expect(parsed.cv.basics.summary).not.toContain('\n');
     });
   });
 });

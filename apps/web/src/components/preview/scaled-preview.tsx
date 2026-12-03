@@ -42,7 +42,7 @@ export function ScaledPreview({ cv, className }: { cv: Cv; className?: string })
           transformOrigin: 'top left',
         }}
       >
-        <CvPreview cv={cv} className="shadow-md ring-1 ring-black/5" />
+        <CvPreview cv={cv} className="shadow-md ring-1 ring-black/5" highlightPlaceholders />
       </div>
     </div>
   );

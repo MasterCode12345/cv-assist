@@ -1,0 +1,66 @@
+{
+  "file": "vi-1cot-ke-toan.pdf",
+  "description": "PDF 1 cột; đoạn mục tiêu dài xuống dòng giữa câu trong lớp chữ; ngày dạng \"Tháng 3/2021 – Nay\", \"2018.07 – 2021.02\".",
+  "reproduces": [
+    "c"
+  ],
+  "hasTextLayer": true,
+  "detectedLanguage": "vi",
+  "basics": {
+    "name": "Trần Văn Bình",
+    "label": "Kế toán tổng hợp",
+    "email": "tranvanbinh.ketoan@example.vn",
+    "phone": "+84987654321",
+    "address": "123 Lê Lợi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh",
+    "dateOfBirth": "1996-07-20",
+    "summary": "Kế toán tổng hợp có 4 năm kinh nghiệm trong doanh nghiệp sản xuất, thành thạo lập báo cáo tài chính, quyết toán thuế và kiểm soát công nợ. Mong muốn được làm việc trong môi trường chuyên nghiệp để nâng cao chuyên môn, hướng tới vị trí kế toán trưởng trong 3 đến 5 năm tới."
+  },
+  "work": [
+    {
+      "name": "Công ty TNHH Cơ khí Phú Thành",
+      "position": "Kế toán tổng hợp",
+      "startDate": "2021-03",
+      "endDate": "",
+      "isCurrent": true,
+      "highlights": 3
+    },
+    {
+      "name": "Công ty Cổ phần Bao bì Minh Phát",
+      "position": "Kế toán viên",
+      "startDate": "2018-07",
+      "endDate": "2021-02",
+      "isCurrent": false,
+      "highlights": 2
+    }
+  ],
+  "education": [
+    {
+      "institution": "Trường Đại học Kinh tế TP. Hồ Chí Minh",
+      "degree": "Cử nhân Kế toán – Kiểm toán",
+      "startDate": "2014-09",
+      "endDate": "2018-06"
+    }
+  ],
+  "skills": [
+    "MISA SME",
+    "Excel nâng cao",
+    "eTax",
+    "Cẩn thận",
+    "Trung thực"
+  ],
+  "languages": [
+    {
+      "language": "Tiếng Anh",
+      "certificate": ""
+    }
+  ],
+  "certificates": [
+    "Chứng chỉ Kế toán trưởng"
+  ],
+  "interests": [],
+  "uncertain": [],
+  "mustNotContain": [
+    "kinh nghiệm\ntrong",
+    "nâng\ncao"
+  ]
+}

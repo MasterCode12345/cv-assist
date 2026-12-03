@@ -1,4 +1,4 @@
-import { Output, generateText, streamText } from 'ai';
+import { Output, generateText, streamText, type ModelMessage } from 'ai';
 import type { z } from 'zod';
 import type { Logger } from '../lib/logger.js';
 import { AiFailure, toAiFailure } from './errors.js';
@@ -19,12 +19,20 @@ export interface TokenUsage {
   outputTokens: number | null;
 }
 
+/** File đính kèm gửi cho model (PDF, ảnh). Chỉ nằm trong bộ nhớ. */
+export interface AttachedFile {
+  data: Uint8Array;
+  mediaType: string;
+}
+
 export interface StructuredRequest<T> {
   tier: ModelTier;
   /** 'lowest': đặt mức suy nghĩ thấp nhất model cho phép. */
   thinking: 'lowest' | 'default';
   instructions: string;
   prompt: string;
+  /** File gửi kèm sau `prompt` trong cùng một message của người dùng (/parse: PDF, ảnh). */
+  files?: readonly AttachedFile[];
   schema: z.ZodType<T>;
   /** Tổng thời gian tối đa cho model của `tier`, tính cả các lần thử lại. */
   timeoutMs: number;
@@ -93,6 +101,27 @@ export interface GatewayOptions {
 
 const NO_RETRY: RetryPolicy = { maxRetries: 0, baseDelayMs: 0, maxDelayMs: 0 };
 
+/** Prompt dạng chuỗi, hoặc một message gồm chữ + file khi có file đính kèm. */
+function promptWithFiles(
+  prompt: string,
+  files: readonly AttachedFile[] = [],
+): string | ModelMessage[] {
+  if (files.length === 0) return prompt;
+  return [
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: prompt },
+        ...files.map((file) => ({
+          type: 'file' as const,
+          data: file.data,
+          mediaType: file.mediaType,
+        })),
+      ],
+    },
+  ];
+}
+
 /**
  * Điểm DUY NHẤT gọi model. Dùng generateText + Output.object (API của ai v7),
  * `instructions` thay cho `system`, tự retry khi provider quá tải và tự chuyển sang model fast
@@ -121,7 +150,7 @@ export function createAiGateway(registry: ModelRegistry, options: GatewayOptions
           return generateText({
             model,
             instructions: request.instructions,
-            prompt: request.prompt,
+            prompt: promptWithFiles(request.prompt, request.files),
             output: Output.object({ schema: request.schema }),
             ...(providerOptions ? { providerOptions } : {}),
             maxRetries: 0,

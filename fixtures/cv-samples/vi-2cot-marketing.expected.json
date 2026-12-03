@@ -1,0 +1,75 @@
+{
+  "file": "vi-2cot-marketing.pdf",
+  "description": "PDF 2 cột, icon và gạch đầu dòng bằng font Wingdings (ký tự Private Use), email bị xuống dòng ở @ ngay trên dòng địa chỉ.",
+  "reproduces": [
+    "a",
+    "b"
+  ],
+  "hasTextLayer": true,
+  "detectedLanguage": "vi",
+  "basics": {
+    "name": "Lê Thị Mai",
+    "label": "Chuyên viên Digital Marketing",
+    "email": "lethimai.marketing@example.com",
+    "phone": "+84912345678",
+    "address": "Số 25 ngõ 102 Trần Duy Hưng, Cầu Giấy, Hà Nội",
+    "dateOfBirth": "1998-02-14",
+    "summary": "Chuyên viên Digital Marketing với hơn 3 năm kinh nghiệm triển khai quảng cáo đa kênh cho ngành hàng mỹ phẩm và tiêu dùng nhanh. Mong muốn phát triển lên vị trí trưởng nhóm performance marketing trong 2 năm tới."
+  },
+  "work": [
+    {
+      "name": "Công ty TNHH Mỹ phẩm Thanh Lam",
+      "position": "Chuyên viên Digital Marketing",
+      "startDate": "2022-03",
+      "endDate": "",
+      "isCurrent": true,
+      "highlights": 3
+    },
+    {
+      "name": "Công ty Cổ phần Thực phẩm Hương Quê",
+      "position": "Nhân viên Marketing",
+      "startDate": "2020-06",
+      "endDate": "2022-02",
+      "isCurrent": false,
+      "highlights": 2
+    }
+  ],
+  "education": [
+    {
+      "institution": "Trường Đại học Thương mại",
+      "degree": "Cử nhân Marketing",
+      "startDate": "2016",
+      "endDate": "2020"
+    }
+  ],
+  "skills": [
+    "Facebook Ads",
+    "Google Ads",
+    "SEO On-page",
+    "Google Analytics 4",
+    "Canva",
+    "CapCut",
+    "Làm việc nhóm"
+  ],
+  "languages": [
+    {
+      "language": "Tiếng Anh",
+      "certificate": "TOEIC 750"
+    }
+  ],
+  "certificates": [
+    "Google Ads Search Certification"
+  ],
+  "interests": [
+    "Chạy bộ",
+    "Đọc sách"
+  ],
+  "uncertain": [],
+  "mustNotContain": [
+    "Sanitizer and gmail.com",
+    "gmail.com",
+    "▯",
+    "",
+    ""
+  ]
+}

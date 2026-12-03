@@ -54,6 +54,21 @@ npm run smoke:cv-ai -- --only=draft,summary,rewrite   # chỉ chạy vài bướ
 - **Bước rewrite** kiểm tra luôn: mọi con số trong gạch đầu dòng phải có trong mô tả gốc.
 - **Key bản miễn phí:** giới hạn số lượt mỗi phút rất thấp, nên có thể gặp `AI_BUSY` (503). Đợi một phút rồi chạy lại.
 
+### Đo độ chính xác bóc tách CV (eval)
+
+```bash
+npm run eval:cv-ai                                    # 8 CV giả trong fixtures/cv-samples = 8 lượt
+npm run eval:cv-ai -- --only=vi-2cot-marketing,en-sales   # chỉ chạy lại vài file
+```
+
+- Gửi từng file qua đúng endpoint `/api/cv-ai/parse` (model thật theo `.env`), so với đáp án `<tên>.expected.json`, rồi in độ chính xác theo từng trường, số token và thời gian xử lý.
+- **Chỉ dùng CV giả trong `fixtures/cv-samples/`.** Cần key, `npm run db:up` và `npm run db:migrate` như smoke test.
+- Cách chấm ghi ở đầu `apps/api/src/scripts/eval-cv-ai.ts`. Cách thêm hoặc sinh lại fixture: [fixtures/cv-samples/README.md](fixtures/cv-samples/README.md).
+
+### Key miễn phí: `CV_AI_FREE_TIER`
+
+`.env.example` đặt sẵn `CV_AI_FREE_TIER=true`. Khi đó `/api/cv-ai/status` trả `freeTier: true` và hộp thoại "Up CV có sẵn" hiện cảnh báo "Bản demo đang dùng key miễn phí — không tải CV thật". Đổi thành `false` khi đã có key trả phí.
+
 ### Chạy giao diện với model giả (không tốn lượt)
 
 ```bash
@@ -62,19 +77,26 @@ CV_AI_PROVIDER=mock CV_AI_MODEL=mock-main CV_AI_MODEL_FAST=mock-fast npm run dev
 
 - Mọi nút AI trả nội dung mẫu cố định; `/summary` vẫn stream từng đoạn để thấy chữ hiện dần.
 - Model giả cố tình mắc vài lỗi để thấy các lớp chặn bằng code hoạt động: bịa con số 30% (thành `[X%]`), tự thêm "Cử nhân…" vào một phương án mục tiêu (bị bỏ), ghi "Kỹ năng giải quyết vấn đề" (thành "Giải quyết vấn đề").
+- "Up CV có sẵn" với model giả luôn trả nội dung của `fixtures/cv-samples/vi-2cot-marketing.pdf`, cố ý kèm ba lỗi a, b, c (địa chỉ "Sanitizer and gmail.com", ký tự icon "▯", câu bị ngắt dòng) để thấy phần xử lý bằng code. Tải đúng file đó thì họ tên, email, SĐT khớp; tải file khác thì các trường này bị đánh dấu "chưa chắc".
 - Không dùng được khi `NODE_ENV=production`.
 
 ### Kiểm tra trên trình duyệt (E2E)
 
 ```bash
 # Cửa sổ 1: chạy web + api với model giả
-CV_AI_PROVIDER=mock CV_AI_MODEL=mock-main CV_AI_MODEL_FAST=mock-fast npm run dev
+CV_AI_PROVIDER=mock CV_AI_MODEL=mock-main CV_AI_MODEL_FAST=mock-fast CV_AI_FREE_TIER=true npm run dev
 # Cửa sổ 2:
 npm run e2e
 ```
 
-- `e2e/editor-flow.mjs` mở Chrome headless và điều khiển qua Chrome DevTools Protocol (không cần cài thêm thư viện). Kịch bản đi trọn luồng: "Tiếp tục với AI" → chọn gợi ý (kể cả chứng chỉ ngoại ngữ) → Cải thiện / Dùng / Hoàn tác → mục tiêu dạng stream → gạch đầu dòng → chip kỹ năng → Ngoại ngữ → lưu nháp → tải lại → cảnh báo rời trang. Sau đó kiểm bố cục ở 1000px và 390px.
-- In ✔/✘ từng bước; ảnh chụp lưu ở `e2e/output/` (không commit). Thoát với mã 1 nếu có bước không đạt hoặc có lỗi console.
+- `e2e/editor-flow.mjs` mở Chrome headless và điều khiển qua Chrome DevTools Protocol (không cần cài thêm thư viện). Kịch bản đi trọn luồng:
+  - "Tiếp tục với AI" → chọn gợi ý (kể cả chứng chỉ ngoại ngữ) → Cải thiện / Dùng / Hoàn tác (cả nút trên thanh "Đã dùng gợi ý") → mục tiêu dạng stream → gạch đầu dòng → chip kỹ năng → Ngoại ngữ;
+  - placeholder `[…]` được tô trong ô nhập và bản xem trước (không in ra PDF); "Xuất PDF" hỏi lại và nhảy tới đúng ô;
+  - "Up CV có sẵn" trong trình soạn bằng fixture thật: báo lỗi `.doc` và file > 5 MB, dòng đồng ý, màn xem lại không ghi vào CV, Hủy, Ghi đè rồi Hoàn tác;
+  - lưu nháp → tải lại → cảnh báo rời trang;
+  - bố cục ở 1000px và 390px; ở 390px còn tải ảnh chụp CV từ `/tao-cv` để tạo bản nháp mới.
+- In ✔/✘ từng bước; ảnh chụp lưu ở `e2e/output/` (không commit). Thoát với mã 1 nếu có bước không đạt, có lỗi console, hoặc có **cảnh báo** console (Chrome chạy với lớp trợ năng để bắt được cảnh báo kiểu "Blocked aria-hidden…").
+- Bước kiểm cảnh báo key miễn phí chỉ chạy khi dev server bật `CV_AI_FREE_TIER=true`.
 - Cần Chrome hoặc Chromium. Biến tùy chọn: `CHROME_PATH`, `E2E_BASE_URL` (mặc định `http://localhost:$WEB_PORT`), `E2E_OUTPUT`.
 - Kịch bản dựa vào nội dung của model giả. Nếu web đang dùng model thật, script dừng ngay sau request AI đầu tiên (tốn tối đa 1 lượt).
 - Chưa nằm trong `npm run check` vì cần web đang chạy.
@@ -82,6 +104,7 @@ npm run e2e
 ### Mở giao diện
 
 - Web: http://localhost:3001/tao-cv. Luồng chính: "AI hỗ trợ tạo CV" → chọn ngành, chuyên môn, số năm → "Tiếp tục với AI" (tạo bản nháp, mở trình soạn kèm bước gợi ý).
+- "Up CV có sẵn" ở `/tao-cv` (tạo bản nháp mới từ file) hoặc trong menu "⋯" của trình soạn (áp vào CV đang soạn). **Chỉ tải CV giả trong `fixtures/cv-samples/`.**
 - Bản nháp lưu theo cookie ẩn danh `cv_demo_uid` của trình duyệt; mở lại bằng đường dẫn `/tao-cv/soan/<id>`.
 - `/tao-cv/soan/demo?mau=vi` hoặc `?mau=en` mở trình soạn với CV mẫu (dữ liệu giả, chưa lưu).
 - Trình duyệt chỉ gọi `/api/cv-ai/*` và `/api/cv-drafts/*` của chính web (BFF). Route handler phía server gắn `x-api-key` và `x-user-id` rồi chuyển sang api; khóa không bao giờ xuống trình duyệt. Web cần `CV_AI_API_URL` và `CV_AI_SERVICE_API_KEY` trong `.env`.
@@ -115,6 +138,8 @@ Nếu `npm run db:up` báo `address already in use`, nghĩa là máy đã có Po
 | `npm run test:integration`              | Test tích hợp; cần `npm run db:up` trước                                          |
 | `npm run build`                         | Build toàn bộ workspace                                                           |
 | `npm run e2e`                           | E2E trình duyệt (cần `npm run dev` với `CV_AI_PROVIDER=mock`)                     |
+| `npm run eval:cv-ai`                    | Đo độ chính xác `/parse` trên CV giả trong fixtures (model thật, 8 lượt)          |
+| `npm run fixtures:build`                | Sinh lại PDF/DOCX/PNG/JPG trong `fixtures/cv-samples/` (cần macOS và Chrome)      |
 | `npm run check`                         | Cổng kiểm tra cuối mỗi phase: lint, format, typecheck, test, test tích hợp, build |
 
 ## Cấu trúc
@@ -131,6 +156,8 @@ apps/web/            Next.js 16 (App Router), Tailwind 4, shadcn/ui
   src/components/cv-ai/     component AI chép sang dự án khác được (xem INTEGRATION.md §7)
   src/components/preview/   bản xem trước A4 với 4 mẫu, dùng cho cả Xuất PDF
 packages/cv-schema/  CvSchema, nhãn vi/en, định dạng ngày/SĐT, mã lỗi chung, CV mẫu
+fixtures/cv-samples/ CV giả (PDF, DOCX, TXT, PNG, JPG) và đáp án, dùng cho test, e2e và eval
+scripts/             build-fixtures.mjs (sinh lại fixtures)
 docker/              script khởi tạo Postgres (tạo database test)
 e2e/                 E2E trình duyệt (Chrome DevTools Protocol), ảnh chụp ở e2e/output/
 docs/cv-assist/      SPEC, PLAN, INTEGRATION

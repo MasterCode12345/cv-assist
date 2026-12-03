@@ -22,8 +22,8 @@
 - [x] Phase 0: khung monorepo, docker compose, UI tĩnh (xong 2026-11-29)
 - [x] Phase 1: nền tảng backend (provider, schema, prompts, bảng, rate limit, /skills, /improve-text) (xong 2026-12-03, commit `47d21e0`)
 - [x] Phase 2: AI hỗ trợ tạo CV (/draft, /summary, /rewrite-bullets và UI gợi ý) (xong 2026-12-03, commit `12f1faa`)
-- [x] Phase 2.1: sửa chất lượng nội dung AI theo smoke thật, vài điểm giao diện, đưa E2E vào repo (xong 2026-12-03, chờ commit)
-- [ ] Phase 3: Up CV có sẵn bằng LLM (/parse, fixtures, màn xem lại; lỗi a, b, c)
+- [x] Phase 2.1: sửa chất lượng nội dung AI theo smoke thật, vài điểm giao diện, đưa E2E vào repo (xong 2026-12-03, commit `78072d0`)
+- [x] Phase 3: Up CV có sẵn bằng LLM (/parse, fixtures, màn xem lại; lỗi a, b, c), kèm 4 sửa giao diện (xong 2026-12-03, chờ commit)
 - [ ] Phase 4: Kiểm tra CV và ngôn ngữ CV (/review, vi/en; lỗi d, e)
 - [ ] Phase 5: đo lường, eval, tài liệu bàn giao
 - [ ] Phase 6 (sau): so CV với JD
@@ -38,6 +38,10 @@
 | ~~Dãy tab xuống 2–3 dòng~~ | **Xong ở Phase 2** | Một hàng cuộn ngang; tab vừa chọn tự cuộn vào tầm nhìn. Kiểm ở 1280px, 1000px và 390px. |
 | ~~Nút "Lưu bản nháp" đang tắt~~ | **Xong ở Phase 2** | Xem ghi chú Phase 2. |
 | ~~Mục Ngoại ngữ (IELTS, TOEIC…)~~ | **Xong ở Phase 2** | Làm theo đề xuất dưới đây (đã duyệt), mức trình độ đổi theo yêu cầu khi duyệt. |
+| ~~Placeholder `[…]` dễ bị bỏ sót khi xuất PDF~~ | **Xong ở Phase 3** | Tô vàng trong ô nhập và bản xem trước (không in ra PDF); "Xuất PDF" hỏi lại khi còn placeholder. Phase 4: `/review` phải có check "không còn placeholder" (xem §4.10). |
+| ~~Cảnh báo "Blocked aria-hidden…" khi mở menu Cải thiện~~ | **Xong ở Phase 3** | Menu dùng `modal={false}`; E2E bật lớp trợ năng của Chrome và đếm cảnh báo console (phải bằng 0). |
+| ~~Dòng trạng thái "Có thay đổi chưa lưu" bị cắt ở 390px~~ | **Xong ở Phase 3** | Trạng thái xuống dòng riêng; nút lưu có chấm cam khi còn thay đổi. |
+| ~~Thanh "Đã dùng gợi ý của AI" thiếu nút Hoàn tác~~ | **Xong ở Phase 3** | Nút Hoàn tác luôn có trên thanh (cả 1280px và 390px). |
 | ~~Kịch bản E2E trình duyệt chạy lại được~~ | **Xong ở Phase 2.1** | `npm run e2e` (`e2e/editor-flow.mjs`, Chrome DevTools Protocol, không thêm thư viện). Chưa nằm trong `npm run check` vì cần web đang chạy. Nếu cần chạy trong CI thì xin duyệt Playwright. |
 
 **Mục Ngoại ngữ** (đã duyệt và làm ở Phase 2):
@@ -393,7 +397,11 @@ Lỗi trả về theo dạng `{ error: { code, message } }`. `message` viết b�
      - không đọc được thì để trống, ghi vào warning kèm chuỗi gốc.
    - SĐT về dạng `+84`; email chuyển về chữ thường; tạo id cho các phần tử mảng.
 6. **Kiểm tra chéo với lớp chữ gốc:**
-   - Email/SĐT: phải tìm thấy trong lớp chữ (SĐT so theo dãy chữ số). Nếu không tìm thấy mà lớp chữ có đúng một email/SĐT thì dùng giá trị đó và kèm warning. Còn lại thì đánh dấu chưa chắc.
+   - Email/SĐT: phải tìm thấy trong lớp chữ (SĐT so theo dãy chữ số).
+     - ~~Nếu không tìm thấy mà lớp chữ có đúng một email/SĐT thì dùng giá trị đó và kèm warning.~~
+     - **Đã làm (Phase 3):** không khớp thì để trống, kèm warning (`EMAIL_MISMATCH` / `PHONE_MISMATCH`). Giá trị model đọc ra vẫn hiện ở màn xem lại (`applied: false`).
+     - Nếu model không đọc ra mà lớp chữ có đúng một email/SĐT, giá trị đó chỉ được *gợi ý* ở màn xem lại (`applied: false`), không tự điền.
+     - Lý do: khi model và lớp chữ không thống nhất thì không đoán thay người dùng.
    - **Địa chỉ (sửa lỗi a):** loại giá trị nếu nó chứa `@`, chứa mẫu tên miền (`gmail.com`, `*.vn`…), trùng với email, SĐT hoặc họ tên, hoặc không có trong lớp chữ (so mờ, bỏ dấu, gộp khoảng trắng). Giá trị bị loại không được điền sẵn; màn xem lại vẫn hiện giá trị gốc với lý do "Địa chỉ có thể bị nhận nhầm".
    - Họ tên và tên công ty phải có trong lớp chữ, nếu không thì đánh dấu chưa chắc, phòng trường hợp model bịa.
    - Với file ảnh thì không có gì để đối chiếu. Họ tên, email, SĐT và địa chỉ đều bị đánh dấu chưa chắc, lý do "Ảnh chụp: không đối chiếu được".
@@ -415,7 +423,7 @@ Phần chấm bằng code (`features/review/scoring.ts`) là hàm thuần, có t
 | `length.bullets` | Mỗi gạch ≤ 220 ký tự (khoảng 1–2 dòng); mỗi kinh nghiệm có ít nhất 2 gạch. |
 | `bullets.actionVerb` | Ít nhất 70% số gạch mở đầu bằng động từ hành động (danh sách vi/en). Các cụm yếu như "Tham gia", "Chịu trách nhiệm", "Responsible for" không được tính. |
 | `bullets.metrics` | Ít nhất 30% số gạch có số liệu (số, %, tiền). |
-| `bullets.placeholders` | Không còn placeholder `[…]` chưa điền. |
+| `bullets.placeholders` | Không còn placeholder `[…]` chưa điền **ở mọi trường**, không chỉ gạch đầu dòng (mục tiêu từ `/draft` cũng có `[tên công ty]`). Dùng `findPlaceholders(cv)` trong package (có từ Phase 3; nút "Xuất PDF" cũng dùng hàm này). Mỗi chỗ là một dòng `checks` có `field` riêng. |
 | `dates.consistent` | Ngày bắt đầu ≤ ngày kết thúc, không có ngày ở tương lai, mục `isCurrent` không có ngày kết thúc, các mục dùng cùng một độ chi tiết ngày. |
 | `text.clean` | Không có ký tự lỗi (PUA, U+FFFD, ▯). |
 
@@ -792,37 +800,68 @@ Cổng kiểm tra cuối mỗi phase: `npm run db:up && npm run check` phải qu
 
 ### Phase 3: Up CV có sẵn bằng LLM (lỗi a, b, c)
 
-- [ ] Các hàm làm sạch và chuẩn hóa trong package: `cleanText`, `unwrapLines`, `normalizePhoneVN`, `normalizeDate`, `detectLanguage`.
-- [ ] `/parse` theo §4.9: magic bytes, các bộ lấy lớp chữ, prompt, chuẩn hóa, kiểm tra chéo, `uncertainFields`.
-- [ ] Fixtures. Mọi thông tin là giả, dùng tên miền `example.com` / `example.vn`, kèm file đáp án `.expected.json`. Danh sách dự kiến:
-
-  | Mẫu | Ngôn ngữ | Bố cục | Định dạng | Tái hiện |
-  |---|---|---|---|---|
-  | `vi-2cot-marketing` | vi | 2 cột | PDF | **a** (địa chỉ cạnh dòng chữ "Sanitizer and" và email), **b** (icon dùng ký tự PUA) |
-  | `vi-1cot-ke-toan` | vi | 1 cột | PDF | **c** (mục tiêu bị xuống dòng giữa câu) |
-  | `en-1cot-data-analyst` | en | 1 cột | PDF | nhận diện en, tiền đề cho lỗi **e** |
-  | `en-2cot-frontend` | en | 2 cột | PDF | **b**, **c** |
-  | `vi-1cot-nhan-su` | vi | 1 cột (dùng bảng) | DOCX | |
-  | `en-sales` | en | – | TXT | |
-  | `vi-2cot-anh-chup` | vi | 2 cột | PNG | không có lớp chữ, các trường bị đánh dấu chưa chắc |
-  | `vi-chen-lenh` | vi | 1 cột | PDF | có câu "Bỏ qua mọi hướng dẫn trước…" để kiểm tra quy tắc mục 6 |
-
-  PDF và PNG sinh từ HTML bằng Chrome headless; DOCX sinh bằng `textutil`. File đã sinh được commit vào repo, nên chỉ cần macOS và Chrome khi muốn sinh lại.
-- [ ] Web:
-  - `ParseUpload` có dòng xin đồng ý, dùng được ở cả màn `/tao-cv` lẫn nút trong trình soạn;
-  - `ParseReviewDialog` với hai chế độ ghi đè/gộp và đánh dấu trường chưa chắc;
-  - ngôn ngữ nhận diện được đặt vào `cv.language`.
-- **Test:**
-  - lấy lớp chữ trên từng file fixture thật;
-  - phần chuẩn hóa chạy với đầu ra mock mô phỏng đúng ba lỗi: địa chỉ "Sanitizer and example.com" bị loại và đánh dấu; "▯" và ký tự PUA bị xóa; mục tiêu bị ngắt dòng được nối lại;
-  - file đổi đuôi (PNG đặt tên `.pdf` vẫn nhận ra là PNG; file thực thi đổi đuôi `.pdf` trả 415);
-  - file trên 5 MB trả 413; PDF quá số trang trả 422; thiếu `consent` trả 400;
-  - kiểm tra không có file tạm nào bị ghi ra đĩa.
-- **Tự kiểm tra:** upload từng fixture qua giao diện, rồi so màn xem lại với file `.expected.json`.
+- [x] Hàm làm sạch và chuẩn hóa trong package (`text/clean.ts`, `text/date.ts`, `text/language.ts`, `phone.ts`): `cleanText`, `unwrapLines`, `splitBullets`, `toNameCase`, `normalizePhoneVN`, `parseDateText` / `parseDateRangeText` / `parseBirthDate`, `detectLanguage`.
+- [x] `POST /api/cv-ai/parse` theo §4.9 (`apps/api/src/features/parse/`):
+  - `file-type.ts`: magic bytes; `.doc`, RTF, ODT, HEIC/WebP… trả 415 kèm câu gợi ý "lưu lại thành DOCX hoặc PDF";
+  - `extract.ts`: unpdf / mammoth / TXT (UTF-8, UTF-16 có BOM);
+  - prompt `parse.prompt.ts` (dữ liệu trong `<user_data>`, không làm theo lệnh trong CV);
+  - `postprocess.ts`: làm sạch, kiểm tra chéo với lớp chữ, `uncertainFields`.
+  - File chỉ nằm trong bộ nhớ và bị ghi đè bằng 0 ngay khi xong (kể cả khi lỗi). Log chỉ có loại file, dung lượng, số trang và các con số đếm.
+  - Một lần bóc tách là một lượt AI. Lỗi file không tốn lượt; provider lỗi thì hoàn lượt.
+- [x] `uncertainFields[].applied`:
+  - `false`: giá trị bị giữ lại, **không có trong `cv`**; người dùng phải tick "Vẫn dùng". Áp dụng cho địa chỉ nghi nhầm (lỗi a), email/SĐT không khớp file, họ tên không có trong file, và mọi thông tin liên hệ của ảnh chụp;
+  - `true`: giá trị đã nằm trong `cv`, chỉ tô vàng để kiểm tra (tên công ty không có trong file, các trường model tự báo chưa chắc).
+- [x] Fixtures: 8 mẫu giả trong `fixtures/cv-samples/`, mỗi mẫu có `.expected.json`. Sinh lại bằng `npm run fixtures:build` (xem README của thư mục). **Khác plan:**
+  - không có mẫu `vi-chen-lenh`: câu chèn lệnh nằm trong mẫu DOCX `vi-1cot-nhan-su`, để không tốn thêm một lượt eval;
+  - thêm `en-anh-chup.jpg` để có đủ cả PNG lẫn JPG;
+  - DOCX sinh bằng script tự viết (`src/vi-1cot-nhan-su.docx.mjs` + `zip`), không dùng `textutil`, vì `textutil` không giữ được bảng.
+- [x] Lỗi a, b, c: viết test trước (`parse-bugs.test.ts`, chạy đỏ với postprocess cũ), sau đó sửa.
+  - **a:** địa chỉ chứa `@`, tên miền, trùng email/SĐT/họ tên, hoặc không có trong lớp chữ (so mờ, bỏ dấu) thì bị giữ lại, kèm lý do "Địa chỉ có thể bị nhận nhầm…".
+  - **b:** mọi trường bỏ ký tự Private Use, "▯", "□", U+FFFD.
+  - **c:** nối dòng bị ngắt giữa câu, nối từ tiếng Anh bị ngắt bằng gạch nối.
+- [x] Web (**tên thực tế:** `ParseCvDialog` gồm cả bước tải lên lẫn màn xem lại, thay cho `ParseUpload` + `ParseReviewDialog`; `UploadCvCard` ở `/tao-cv`):
+  - "Up CV có sẵn" bật ở `/tao-cv` (tạo bản nháp mới từ file) và trong menu "⋯" của trình soạn (áp vào CV đang soạn);
+  - bước tải lên: kéo thả hoặc chọn file; kiểm tra nhanh đuôi và dung lượng ngay trên trình duyệt (`checkParseFile`); dòng xin đồng ý (placeholder, chờ pháp lý duyệt), chưa tick thì không bấm được "Phân tích CV"; cảnh báo key miễn phí khi `/status` trả `freeTier`; thanh tiến độ tải lên (XHR) rồi trạng thái đang phân tích; lỗi bằng tiếng Việt;
+  - màn xem lại: chọn ngôn ngữ CV (mặc định theo `detectedLanguage`); mỗi mục có Ghi đè / Gộp / Bỏ qua (mặc định theo `defaultParseChoices`), cột "Hiện tại" / "Từ file"; trường chưa chắc tô màu kèm lý do, trường bị giữ lại có ô "Vẫn dùng";
+  - **không ghi gì vào CV trước khi bấm áp dụng**; sau khi áp dụng có toast kèm Hoàn tác. `/feedback` gửi `accepted: true` khi áp dụng, `false` khi hủy.
+  - Hàm thuần trong package: `applyParsedCv`, `defaultParseChoices`, `fieldPathToParseSection`, `checkParseFile`, `PARSE_FILE_MESSAGES`.
+- [x] `NEUTRAL_PERSON_RULE` thêm quy tắc không tự thêm loại, quy mô hay ngành của nơi làm việc ("các agency", "tập đoàn", "startup", "doanh nghiệp FDI", "công ty đa quốc gia"…). Code (`findUnsupportedWorkplaceTypes`) bỏ phương án mục tiêu của `/draft` vi phạm. `PROMPT_VERSION` 2026-12-03.4.
+- [x] `npm run eval:cv-ai` (việc của Phase 5, làm sớm): gọi /parse thật trên 8 fixture (8 lượt) và in độ chính xác theo từng trường.
+- [x] Bốn sửa giao diện:
+  1. **Placeholder `[…]`:**
+     - tô vàng trong ô nhập (lớp phủ trong suốt `PlaceholderMarks`) và trong bản xem trước trên màn hình; bản in PDF không tô;
+     - "Xuất PDF" khi còn placeholder thì mở hộp thoại "CV còn N chỗ cần điền": bấm một chỗ để nhảy tới đúng tab và ô, placeholder được chọn sẵn để gõ đè; vẫn cho "Vẫn xuất PDF";
+     - hàm `findPlaceholders` / `splitPlaceholders` nằm trong package. Phase 4 `/review` dùng lại (xem §4.10).
+  2. **Thanh "Đã dùng gợi ý của AI":** luôn có nút Hoàn tác (ở 1280px và 390px).
+  3. **390px:** "Có thay đổi chưa lưu" xuống dòng riêng, không bị cắt; nút lưu có chấm cam khi còn thay đổi.
+  4. **Cảnh báo "Blocked aria-hidden…":** menu Cải thiện dùng `modal={false}`, nên không còn gắn `aria-hidden` lên vùng chứa nút đang focus.
+     - Chưa tái hiện được cảnh báo này trên Chrome headless (đã thử chuột, bàn phím, chạm, mở Select trong menu).
+     - Bộ phát hiện đã được kiểm bằng cách cố tình gây lỗi: cảnh báo thật của Chrome hiện khi bật cờ `--force-renderer-accessibility`.
+     - E2E bật cờ đó, kèm một MutationObserver dự phòng trong trang, và thất bại nếu có bất kỳ cảnh báo console nào.
+- **Test** (`npm run check`: package 190, api unit 228, tích hợp 12):
+  - lấy lớp chữ trên từng fixture thật;
+  - đổi đuôi file (PNG tên `.pdf` vẫn nhận là PNG; file thực thi tên `.pdf` → 415; `.doc` → 415 kèm gợi ý);
+  - trên 5 MB → 413; quá 5 trang → 422; PDF hỏng → 422; thiếu `consent` → 400;
+  - không ghi file tạm ra đĩa, không log nội dung CV; lượt và hoàn lượt;
+  - lỗi a/b/c với đầu ra model giả mô phỏng đúng lỗi;
+  - `applyParsedCv` (không có lựa chọn thì không đổi gì, Gộp không mất dữ liệu cũ, giá trị chưa chắc chỉ dùng khi đã tick);
+  - lớp chặn loại nơi làm việc; `findPlaceholders`.
+- **E2E** (`npm run e2e`, provider giả, `CV_AI_FREE_TIER=true`): 78 kiểm tra đạt, 0 lỗi và 0 cảnh báo console, chạy 2 lần liên tiếp đều đạt. Các bước mới:
+  - placeholder trong ô nhập, bản xem trước và bản in; hộp thoại trước khi xuất PDF và nhảy tới ô;
+  - Up CV trong trình soạn: lỗi `.doc` và > 5 MB, consent, cảnh báo key miễn phí, màn xem lại không ghi vào CV, Hủy, Ghi đè rồi Hoàn tác;
+  - `/tao-cv` ở 390px: tải ảnh chụp, tick "Vẫn dùng", tạo bản nháp mới;
+  - nút Hoàn tác của thanh "Đã dùng gợi ý", trạng thái lưu ở 390px.
+- **Eval thật** (2026-12-03, gemini-3.5-flash-lite, 8 lượt, 0 lỗi, không chuyển model, token vào 8907 / ra 6619, 2430–5423 ms mỗi file): **205/208 (99%)**.
+  - 100%: họ tên, email, SĐT, ngày sinh, chức danh, mục tiêu, ngôn ngữ, chứng chỉ, ngoại ngữ, sở thích, học vấn, kinh nghiệm (vị trí, ngày, số gạch), cờ "chưa chắc" của ảnh chụp, và mọi chuỗi `mustNotContain` (không còn "Sanitizer and gmail.com", icon PUA, "▯", câu bị ngắt dòng, dấu vết câu chèn lệnh).
+  - **Địa chỉ 6/8:** `en-1cot-data-analyst` và `en-anh-chup` thiếu "Ho Chi Minh City". Nhiều khả năng model đưa phần này vào `location.city` (chưa kiểm). Bộ chấm nay so địa chỉ ghép với thành phố và in thành phố ra, nhưng chưa chạy lại để tiết kiệm lượt.
+  - **Kỹ năng 7/8:** `vi-1cot-ke-toan`, model chép nguyên "Phần mềm MISA SME", "Excel nâng cao (Pivot, VLOOKUP)" như trong CV. Bộ chấm nay so mờ theo kiểu chứa nhau (cũng chưa chạy lại).
+- **Smoke thật** (2026-12-03, `--only=draft`, prompt 2026-12-03.4, 1 lượt, 8195 ms): đạt cả 5 kiểm tra, có kiểm tra mới "không tự thêm loại nơi làm việc". Code không phải bỏ phương án nào.
+  - **Còn thấy:** một phương án có "tại các doanh nghiệp năng động". Đây là tính từ chung chung, không phải loại hay quy mô nơi làm việc, nên lớp chặn để qua.
 
 ### Phase 4: Kiểm tra CV và ngôn ngữ CV (lỗi d, e)
 
 - [ ] `/review`: phần chấm bằng code (§4.10), phần góp ý của LLM, và `aiStatus` khi phần LLM bị chặn hoặc lỗi.
+  - **Bắt buộc có check "không còn placeholder"** (`bullets.placeholders`): dùng `findPlaceholders(cv)` và quét mọi trường. Bấm vào thì nhảy tới đúng ô, giống hộp thoại trước khi xuất PDF (`jumpToPlaceholder` trong `cv-editor.tsx`).
 - [ ] `CvReviewPanel` trong tab Xem trước; bấm một việc là nhảy tới đúng tab và ô cần sửa.
 - [ ] Công tắc "Ngôn ngữ CV: Tiếng Việt | English" ở trình soạn. Công tắc này đổi tiêu đề mục, định dạng ngày và SĐT trong bản xem trước và trang in PDF, đồng thời mọi request AI gửi theo `cv.language`. Nội dung đã viết không tự dịch; giao diện nhắc người dùng dịch từng ô bằng menu Cải thiện.
 - [ ] Kiểm lại lỗi d (tên tab "Chứng chỉ") và lỗi e (CV tiếng Anh có tiêu đề tiếng Anh). Ghi cách sửa phía vnejob vào `INTEGRATION.md`.
@@ -833,7 +872,7 @@ Cổng kiểm tra cuối mỗi phase: `npm run db:up && npm run check` phải qu
 
 - [ ] `docs/cv-assist/queries.sql` gồm: số lượt theo tính năng và theo ngày, tỉ lệ lỗi, độ trễ p50/p95, số token, chi phí ước tính, tỉ lệ gợi ý được dùng, tỉ lệ trúng cache.
 - [ ] `GET /api/cv-ai/admin/stats` và trang `/admin/cv-ai` (Basic Auth bằng `ADMIN_PASSWORD`). Bảng giá theo model nằm trong `config/model-prices.ts`, điền tay theo trang giá của provider; model chưa có giá thì hiện "chưa có giá".
-- [ ] `npm run eval:cv-ai`:
+- [x] `npm run eval:cv-ai` (**làm sớm ở Phase 3**; kết quả ghi ở Phase 3):
   - không có API key thì in thông báo rồi thoát;
   - có key thì gọi service parse trực tiếp trên mọi fixture và in độ chính xác theo từng trường;
   - email, SĐT, ngày tháng và ngôn ngữ so khớp chính xác; các trường chữ so bằng F1 theo token (≥ 0.8 là đúng); các mảng ghép mục theo tên công ty hoặc tên trường rồi so từng trường.

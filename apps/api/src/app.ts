@@ -18,7 +18,8 @@ export interface AppDeps {
   env: Pick<
     Env,
     'NODE_ENV' | 'CV_AI_SERVICE_API_KEY' | 'CV_AI_DAILY_LIMIT_PER_USER' | 'CV_AI_CACHE_TTL_DAYS'
-  >;
+  > &
+    Partial<Pick<Env, 'CV_AI_PARSE_MAX_PAGES' | 'CV_AI_FREE_TIER'>>;
   logger: Logger;
   /** Kiểm tra kết nối database cho /health. */
   checkDb: () => Promise<boolean>;
@@ -41,6 +42,8 @@ export function createApp(deps: AppDeps): Express {
     }),
     quotaLimit: limit,
     cacheTtlDays: deps.env.CV_AI_CACHE_TTL_DAYS,
+    parseMaxPages: deps.env.CV_AI_PARSE_MAX_PAGES ?? 5,
+    freeTier: deps.env.CV_AI_FREE_TIER ?? false,
   };
 
   const app = express();

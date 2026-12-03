@@ -1,0 +1,77 @@
+<!doctype html>
+<!--
+  FAKE CV (not a real person). English, two columns with Wingdings icons (bug b),
+  narrow main column so the summary breaks mid-sentence and long words are hyphenated (bug c).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fake CV – Nguyen Hoang Long</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Verdana, Arial, sans-serif; font-size: 9.5pt; color: #222; }
+  .page { width: 210mm; min-height: 297mm; display: flex; }
+  .main { width: 128mm; padding: 12mm 8mm 12mm 12mm; hyphens: auto; -webkit-hyphens: auto; }
+  .side { flex: 1; background: #f2f4f7; padding: 12mm 7mm; }
+  .i { font-family: Wingdings; margin-right: 2mm; }
+  h1 { font-size: 21pt; margin: 0; }
+  .title { font-size: 11.5pt; color: #6b21a8; margin: 1mm 0 5mm; }
+  h2 { font-size: 10.5pt; text-transform: uppercase; color: #6b21a8; margin: 5mm 0 2mm; border-bottom: 1px solid #d8b4fe; }
+  p { margin: 0 0 2mm; line-height: 1.4; }
+  .row { display: flex; justify-content: space-between; font-weight: bold; }
+  ul.w { list-style: none; padding: 0; margin: 1mm 0 3mm; }
+  ul.w li { padding-left: 4mm; text-indent: -4mm; margin-bottom: 1mm; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="main">
+    <h1>Nguyen Hoang Long</h1>
+    <div class="title">Front-end Developer</div>
+
+    <h2>Profile</h2>
+    <p>Front-end developer with 4 years of experience building responsive web applications with React and TypeScript for internationalization-heavy products. Comfortable working closely with designers and back-end engineers, and interested in accessibility and performance optimization.</p>
+
+    <h2>Work experience</h2>
+    <div class="row"><span>Front-end Developer</span><span>01/2022 – Present</span></div>
+    <div><em>Blue Harbor Software</em></div>
+    <ul class="w">
+      <li><span class="i">&#xF0A7;</span>Rebuilt the customer portal with React 18 and TypeScript.</li>
+      <li><span class="i">&#xF0A7;</span>Cut the main bundle size by 35% with code splitting.</li>
+      <li><span class="i">&#xF0A7;</span>Added end-to-end tests with Playwright for 20 key flows.</li>
+    </ul>
+    <div class="row"><span>Junior Web Developer</span><span>07/2020 – 12/2021</span></div>
+    <div><em>Pixel Lane Studio</em></div>
+    <ul class="w">
+      <li><span class="i">&#xF0A7;</span>Built landing pages with Vue.js and Tailwind CSS.</li>
+      <li><span class="i">&#xF0A7;</span>Fixed cross-browser layout issues reported by QA.</li>
+    </ul>
+
+    <h2>Projects</h2>
+    <div class="row"><span>Open-source date picker</span><span>2023</span></div>
+    <p>Accessible React date picker component with keyboard navigation, used in two internal products.</p>
+  </div>
+  <div class="side">
+    <h2>Contact</h2>
+    <p><span class="i">&#xF02A;</span>long.nguyen.dev@example.com</p>
+    <p><span class="i">&#xF028;</span>0935 222 444</p>
+    <p><span class="i">&#xF0B6;</span>Hai Chau District, Da Nang</p>
+    <p><span class="i">&#xF03A;</span>github.com/longnguyen-demo</p>
+
+    <h2>Skills</h2>
+    <p><span class="i">&#xF09F;</span>React, Next.js</p>
+    <p><span class="i">&#xF09F;</span>TypeScript, JavaScript</p>
+    <p><span class="i">&#xF09F;</span>HTML, CSS, Tailwind CSS</p>
+    <p><span class="i">&#xF09F;</span>Jest, Playwright</p>
+    <p><span class="i">&#xF09F;</span>Git, CI/CD</p>
+
+    <h2>Education</h2>
+    <p><b>Da Nang University of Science and Technology</b><br>Engineer's degree in Information Technology<br>2015 – 2020</p>
+
+    <h2>Languages</h2>
+    <p>English – Intermediate (TOEIC 820)</p>
+  </div>
+</div>
+</body>
+</html>

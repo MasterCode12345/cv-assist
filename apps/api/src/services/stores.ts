@@ -12,6 +12,7 @@ export const AI_FEATURES = [
   'draft',
   'summary',
   'rewrite-bullets',
+  'parse',
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 

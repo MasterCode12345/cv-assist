@@ -31,6 +31,11 @@ export const TASK_TIMEOUTS = {
   'rewrite-bullets': MAIN_TASK,
   /** /draft: model main, đầu ra dài hơn (3 mục tiêu + kỹ năng + chứng chỉ) nên cho thêm 5 giây. */
   draft: { timeoutMs: 25_000, fallbackTimeoutMs: 20_000 },
+  /**
+   * /parse: model main đọc cả file (PDF/ảnh) và trả JSON dài (cả CV) nên cho 60 giây,
+   * model dự phòng thêm 45 giây. Giao diện báo "có thể mất tới 1 phút".
+   */
+  parse: { timeoutMs: 60_000, fallbackTimeoutMs: 45_000 },
 } as const satisfies Record<string, TaskTimeout>;
 
 export type TaskName = keyof typeof TASK_TIMEOUTS;

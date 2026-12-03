@@ -16,6 +16,8 @@ import {
   HealthResponseSchema,
   ImproveTextRequestSchema,
   ImproveTextResponseSchema,
+  PARSE_LIMITS,
+  ParseResponseSchema,
   SkillsRequestSchema,
   SkillsResponseSchema,
   UserIdSchema,
@@ -181,6 +183,50 @@ export function buildOpenApiDocument(): ReturnType<typeof createDocument> {
               content: json(RewriteBulletsResponseSchema),
             },
             ...aiErrors,
+          },
+        },
+      },
+      '/api/cv-ai/parse': {
+        post: {
+          summary: 'Bóc tách CV có sẵn (PDF, DOCX, TXT, PNG, JPG)',
+          description: [
+            'multipart/form-data: `file` (≤ 5 MB) và `consent=true` (người dùng đã đồng ý cho xử lý dữ liệu).',
+            'Loại file xác định bằng magic bytes, không theo đuôi. File chỉ nằm trong bộ nhớ, không lưu xuống đĩa hay database, không log nội dung.',
+            'Kết quả KHÔNG tự ghi vào CV: hiện màn xem lại, người dùng chọn Ghi đè / Gộp / Bỏ qua từng mục (applyParsedCv trong @cv-assist/cv-schema).',
+            'Email, SĐT, họ tên, địa chỉ được đối chiếu với lớp chữ của file; giá trị đáng ngờ nằm trong uncertainFields với applied = false (không có trong cv).',
+            'Một lần bóc tách tính một lượt AI; lỗi file (415, 413, 422) không tính lượt.',
+          ].join(' '),
+          requestParams: { header: userHeader },
+          requestBody: {
+            content: {
+              'multipart/form-data': {
+                schema: z.object({
+                  file: z.string().meta({
+                    format: 'binary',
+                    description: `File CV, tối đa ${PARSE_LIMITS.maxFileBytes / 1024 / 1024} MB.`,
+                  }),
+                  consent: z.literal('true').meta({
+                    description: 'Bắt buộc: người dùng đã tick dòng đồng ý xử lý dữ liệu.',
+                  }),
+                }),
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description: 'CV bóc tách được, cảnh báo và các trường chưa chắc.',
+              headers: aiResponseHeaders,
+              content: json(ParseResponseSchema),
+            },
+            ...aiErrors,
+            '400': error('CONSENT_REQUIRED: thiếu consent=true · VALIDATION_ERROR: thiếu file.'),
+            '413': error('FILE_TOO_LARGE: file trên 5 MB · INPUT_TOO_LONG: CV quá dài.'),
+            '415': error(
+              'UNSUPPORTED_FILE: không phải PDF/DOCX/TXT/PNG/JPG; .doc/.rtf/.odt/HEIC có thông báo gợi ý lưu lại (details.reason).',
+            ),
+            '422': error(
+              'FILE_UNREADABLE: file hỏng hoặc có mật khẩu · TOO_MANY_PAGES: quá số trang cho phép.',
+            ),
           },
         },
       },

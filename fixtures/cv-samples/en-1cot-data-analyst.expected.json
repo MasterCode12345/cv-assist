@@ -1,0 +1,67 @@
+{
+  "file": "en-1cot-data-analyst.pdf",
+  "description": "English one-column PDF; dates \"Mar 2021 – Present\", \"June 2019 - Feb 2021\"; phone \"(+84) 90 111 2233\".",
+  "reproduces": [],
+  "hasTextLayer": true,
+  "detectedLanguage": "en",
+  "basics": {
+    "name": "Pham Minh Chau",
+    "label": "Data Analyst",
+    "email": "chau.pham.data@example.com",
+    "phone": "+84901112233",
+    "address": "45 Nguyen Hue Street, District 1, Ho Chi Minh City",
+    "dateOfBirth": "",
+    "summary": "Data analyst with 3 years of experience in retail and e-commerce analytics. Skilled in SQL, Python and Power BI dashboards that help sales teams track weekly performance. Looking for a role where I can own end-to-end analysis for product and marketing teams."
+  },
+  "work": [
+    {
+      "name": "Lotus Retail Group",
+      "position": "Data Analyst",
+      "startDate": "2021-03",
+      "endDate": "",
+      "isCurrent": true,
+      "highlights": 3
+    },
+    {
+      "name": "Saigon Mart Online",
+      "position": "Junior Data Analyst",
+      "startDate": "2019-06",
+      "endDate": "2021-02",
+      "isCurrent": false,
+      "highlights": 2
+    }
+  ],
+  "education": [
+    {
+      "institution": "University of Science, VNU-HCM",
+      "degree": "Bachelor of Science in Statistics",
+      "startDate": "2015",
+      "endDate": "2019"
+    }
+  ],
+  "skills": [
+    "SQL",
+    "Python",
+    "Power BI",
+    "Excel",
+    "Google BigQuery",
+    "Data visualization",
+    "Communication"
+  ],
+  "languages": [
+    {
+      "language": "Vietnamese",
+      "certificate": ""
+    },
+    {
+      "language": "English",
+      "certificate": "IELTS 7.5"
+    }
+  ],
+  "certificates": [
+    "Google Data Analytics Professional Certificate"
+  ],
+  "interests": [],
+  "uncertain": [],
+  "mustNotContain": []
+}

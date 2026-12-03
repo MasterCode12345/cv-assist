@@ -1,0 +1,66 @@
+{
+  "file": "vi-2cot-anh-chup.png",
+  "description": "Ảnh chụp CV 2 cột (PNG, nghiêng nhẹ): không có lớp chữ, họ tên/email/SĐT/địa chỉ phải bị đánh dấu chưa chắc.",
+  "reproduces": [],
+  "hasTextLayer": false,
+  "detectedLanguage": "vi",
+  "basics": {
+    "name": "Nguyễn Thị Lan",
+    "label": "Nhân viên Kinh doanh",
+    "email": "nguyenthilan.sales@example.com",
+    "phone": "+84977123456",
+    "address": "Số 8 Hai Bà Trưng, Hoàn Kiếm, Hà Nội",
+    "dateOfBirth": "",
+    "summary": "Nhân viên kinh doanh với 2 năm kinh nghiệm bán hàng thiết bị gia dụng. Mong muốn phát triển trong lĩnh vực bán hàng B2B và đạt vị trí trưởng nhóm kinh doanh."
+  },
+  "work": [
+    {
+      "name": "Công ty TNHH Gia dụng Ánh Dương",
+      "position": "Nhân viên Kinh doanh",
+      "startDate": "2023-05",
+      "endDate": "",
+      "isCurrent": true,
+      "highlights": 2
+    },
+    {
+      "name": "Siêu thị Điện máy Phương Nam",
+      "position": "Nhân viên Bán hàng",
+      "startDate": "2022-09",
+      "endDate": "2023-04",
+      "isCurrent": false,
+      "highlights": 1
+    }
+  ],
+  "education": [
+    {
+      "institution": "Trường Cao đẳng Thương mại và Du lịch Hà Nội",
+      "degree": "Quản trị kinh doanh",
+      "startDate": "2019",
+      "endDate": "2022"
+    }
+  ],
+  "skills": [
+    "Tư vấn bán hàng",
+    "Chăm sóc khách hàng",
+    "CRM Salesforce",
+    "Đàm phán"
+  ],
+  "languages": [
+    {
+      "language": "Tiếng Anh",
+      "certificate": ""
+    }
+  ],
+  "certificates": [],
+  "interests": [
+    "Bơi lội",
+    "Nhiếp ảnh"
+  ],
+  "uncertain": [
+    "basics.name",
+    "basics.email",
+    "basics.phone",
+    "basics.location.address"
+  ],
+  "mustNotContain": []
+}

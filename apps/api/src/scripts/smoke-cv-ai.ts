@@ -27,7 +27,10 @@ import { cvAiCache, cvAiRequests } from '../db/schema.js';
 import { createLogger } from '../lib/logger.js';
 import { PROMPT_VERSION, skillsPrompt } from '../prompts/index.js';
 import { EXPERIENCE_LEVEL } from '../prompts/shared/skills-rules.js';
-import { findUnsupportedCredentials } from '../services/credential-guard.js';
+import {
+  findUnsupportedCredentials,
+  findUnsupportedWorkplaceTypes,
+} from '../services/credential-guard.js';
 import { skillsCacheKey } from '../services/cache-key.js';
 import { loadScriptEnv } from './script-env.js';
 
@@ -289,6 +292,13 @@ try {
         credentials.length === 0,
         'không có bằng cấp/trường học tự thêm',
         `có bằng cấp/trường học tự thêm: ${credentials.join(', ')}`,
+      );
+      // Phương án vi phạm đã bị code loại (xem "mục bị loại" bên dưới); đây kiểm kết quả cuối
+      const workplaces = d.summaries.flatMap((s) => findUnsupportedWorkplaceTypes(s, draftSources));
+      check(
+        workplaces.length === 0,
+        'không tự thêm loại nơi làm việc ("các agency", "tập đoàn"…)',
+        `có loại nơi làm việc tự thêm: ${workplaces.join(', ')}`,
       );
       const bracketed = d.summaries.join(' ').match(/\[\s*\d[^\]]*\]/g) ?? [];
       check(

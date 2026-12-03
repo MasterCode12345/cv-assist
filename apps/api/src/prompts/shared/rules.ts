@@ -18,7 +18,7 @@ export const CORE_RULES: readonly string[] = [
  * (smoke 2026-12-03: "Cử nhân Marketing" khi CV chưa có học vấn). Code kiểm thêm bằng cấp và trường.
  */
 export const NEUTRAL_PERSON_RULE =
-  'Never describe the candidate with a degree, school, job title or employer that is not in <user_data> (no "Cử nhân", "Kỹ sư", "Thạc sĩ", "tốt nghiệp Đại học…", "Trưởng nhóm"… unless <user_data> says so). Refer to them with a neutral noun built from the given field or role, e.g. "Nhân sự Marketing", "Chuyên viên Digital Marketing" (in English: "Marketing professional", "Digital Marketing specialist").';
+  'Never describe the candidate with a degree, school, job title or employer that is not in <user_data> (no "Cử nhân", "Kỹ sư", "Thạc sĩ", "tốt nghiệp Đại học…", "Trưởng nhóm"… unless <user_data> says so). Refer to them with a neutral noun built from the given field or role, e.g. "Nhân sự Marketing", "Chuyên viên Digital Marketing" (in English: "Marketing professional", "Digital Marketing specialist"). Likewise never add the type, size or industry of a place they worked or want to work (no "agency", "tập đoàn", "startup", "doanh nghiệp FDI", "công ty đa quốc gia", "doanh nghiệp nhà nước", "công ty bán lẻ", "multinational"… unless <user_data> says so): write a neutral "doanh nghiệp" / "công ty" ("the company", "organizations") or leave the workplace out.';
 
 export const LANGUAGE_NAMES: Record<Language, string> = { vi: 'Vietnamese', en: 'English' };
 

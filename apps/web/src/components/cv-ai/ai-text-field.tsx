@@ -43,7 +43,9 @@ export function ImproveMenu({
   onSelect: (action: ImproveAction, target?: Language) => void;
 }) {
   return (
-    <DropdownMenu>
+    // modal={false}: menu modal gắn aria-hidden lên vùng chứa nút trong khi nút vẫn giữ focus
+    // → Chrome báo "Blocked aria-hidden on an element because its descendant retained focus".
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button size="xs" variant="outline" disabled={disabled}>
           <WandSparklesIcon /> Cải thiện <ChevronDownIcon />

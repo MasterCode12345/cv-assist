@@ -8,13 +8,14 @@ import {
   formatDateRange,
   formatPartialDate,
   formatPhone,
+  splitPlaceholders,
   type Cv,
   type Language,
   type SectionKey,
   type Template,
 } from '@cv-assist/cv-schema';
 import { CakeIcon, GlobeIcon, MailIcon, MapPinIcon, PhoneIcon, UserRoundIcon } from 'lucide-react';
-import type { ComponentType, ReactNode } from 'react';
+import { Fragment, createContext, useContext, type ComponentType, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 /*
@@ -91,21 +92,54 @@ interface Ctx {
   layout: TemplateLayout;
 }
 
-export function CvPreview({ cv, className }: { cv: Cv; className?: string }) {
+/** Bật tô vàng placeholder [ ] (chỉ bản xem trước trên màn hình, không dùng cho bản in). */
+const HighlightContext = createContext(false);
+
+/** Chữ do người dùng nhập: tô vàng các placeholder [ ] khi đang xem trên màn hình. */
+function T({ children }: { children: string }) {
+  const highlight = useContext(HighlightContext);
+  if (!highlight) return children;
+  return splitPlaceholders(children).map((part, i) =>
+    part.placeholder ? (
+      <mark
+        key={i}
+        data-cv-placeholder
+        className="rounded-[2px] bg-amber-200 text-inherit print:bg-transparent"
+      >
+        {part.text}
+      </mark>
+    ) : (
+      <Fragment key={i}>{part.text}</Fragment>
+    ),
+  );
+}
+
+export function CvPreview({
+  cv,
+  className,
+  highlightPlaceholders = false,
+}: {
+  cv: Cv;
+  className?: string;
+  /** Tô vàng placeholder [ ]: bật ở bản xem trước trên màn hình, tắt ở bản in. */
+  highlightPlaceholders?: boolean;
+}) {
   const ctx: Ctx = { cv, language: cv.language, layout: TEMPLATE_LAYOUTS[cv.template] };
   return (
-    <article
-      lang={cv.language}
-      className={cn(
-        'cv-page mx-auto min-h-[297mm] w-[210mm] bg-white text-[13px] leading-relaxed text-neutral-800',
-        className,
-      )}
-    >
-      {ctx.layout.header === 'sidebar' && <SidebarLayout ctx={ctx} />}
-      {ctx.layout.header === 'band' && <BandLayout ctx={ctx} />}
-      {ctx.layout.header === 'classic' && <ClassicLayout ctx={ctx} />}
-      {ctx.layout.header === 'plain' && <PlainLayout ctx={ctx} />}
-    </article>
+    <HighlightContext.Provider value={highlightPlaceholders}>
+      <article
+        lang={cv.language}
+        className={cn(
+          'cv-page mx-auto min-h-[297mm] w-[210mm] bg-white text-[13px] leading-relaxed text-neutral-800',
+          className,
+        )}
+      >
+        {ctx.layout.header === 'sidebar' && <SidebarLayout ctx={ctx} />}
+        {ctx.layout.header === 'band' && <BandLayout ctx={ctx} />}
+        {ctx.layout.header === 'classic' && <ClassicLayout ctx={ctx} />}
+        {ctx.layout.header === 'plain' && <PlainLayout ctx={ctx} />}
+      </article>
+    </HighlightContext.Provider>
   );
 }
 
@@ -201,7 +235,7 @@ function Identity({
           !name && (inverted ? 'text-white/60' : 'text-neutral-300'),
         )}
       >
-        {name || PLACEHOLDER_NAME[ctx.language]}
+        {name ? <T>{name}</T> : PLACEHOLDER_NAME[ctx.language]}
       </h1>
       {label && (
         <p
@@ -210,7 +244,7 @@ function Identity({
             inverted ? 'text-white/90' : plain ? 'text-neutral-700' : 'text-brand',
           )}
         >
-          {label}
+          <T>{label}</T>
         </p>
       )}
     </div>
@@ -300,7 +334,7 @@ function ContactList({
   if (variant === 'plain') {
     return (
       <p className="text-[12px] text-neutral-700">
-        {items.map((item) => `${item.label}: ${item.value}`).join('  |  ')}
+        <T>{items.map((item) => `${item.label}: ${item.value}`).join('  |  ')}</T>
       </p>
     );
   }
@@ -318,7 +352,9 @@ function ContactList({
             className={cn('mt-0.5 size-3.5 shrink-0', inverted ? 'text-white/80' : 'text-brand')}
           />
           <span className="sr-only">{label}: </span>
-          <span className="min-w-0 break-words">{value}</span>
+          <span className="min-w-0 break-words">
+            <T>{value}</T>
+          </span>
         </li>
       ))}
     </ul>
@@ -360,7 +396,9 @@ function renderSection(key: SectionKey, ctx: Ctx, compact: boolean): ReactNode {
   switch (key) {
     case 'summary':
       return cv.basics.summary.trim() ? (
-        <p className="whitespace-pre-line">{cv.basics.summary.trim()}</p>
+        <p className="whitespace-pre-line">
+          <T>{cv.basics.summary.trim()}</T>
+        </p>
       ) : null;
 
     case 'work': {
@@ -441,11 +479,16 @@ function renderSection(key: SectionKey, ctx: Ctx, compact: boolean): ReactNode {
         <ul className="space-y-1.5">
           {items.map((c) => (
             <li key={c.id} className="break-inside-avoid">
-              <span className="font-medium">{c.name}</span>
+              <span className="font-medium">
+                <T>{c.name}</T>
+              </span>
               {hasText(c.issuer, c.date) && (
                 <span className="text-neutral-500">
                   {' '}
-                  · {[c.issuer, formatPartialDate(c.date, language)].filter(Boolean).join(' · ')}
+                  ·{' '}
+                  <T>
+                    {[c.issuer, formatPartialDate(c.date, language)].filter(Boolean).join(' · ')}
+                  </T>
                 </span>
               )}
             </li>
@@ -461,15 +504,22 @@ function renderSection(key: SectionKey, ctx: Ctx, compact: boolean): ReactNode {
         <ul className="space-y-1.5">
           {items.map((a) => (
             <li key={a.id} className="break-inside-avoid">
-              <span className="font-medium">{a.title}</span>
+              <span className="font-medium">
+                <T>{a.title}</T>
+              </span>
               {hasText(a.awarder, a.date) && (
                 <span className="text-neutral-500">
                   {' '}
-                  · {[a.awarder, formatPartialDate(a.date, language)].filter(Boolean).join(' · ')}
+                  ·{' '}
+                  <T>
+                    {[a.awarder, formatPartialDate(a.date, language)].filter(Boolean).join(' · ')}
+                  </T>
                 </span>
               )}
               {a.summary.trim() && (
-                <p className="text-neutral-600 whitespace-pre-line">{a.summary.trim()}</p>
+                <p className="text-neutral-600 whitespace-pre-line">
+                  <T>{a.summary.trim()}</T>
+                </p>
               )}
             </li>
           ))}
@@ -498,7 +548,7 @@ function renderSection(key: SectionKey, ctx: Ctx, compact: boolean): ReactNode {
                         key={name}
                         className="rounded-full bg-white px-2 py-0.5 text-[12px] ring-1 ring-brand/30"
                       >
-                        {name}
+                        <T>{name}</T>
                       </li>
                     ))}
                   </ul>
@@ -508,7 +558,7 @@ function renderSection(key: SectionKey, ctx: Ctx, compact: boolean): ReactNode {
                   <span className="font-semibold">
                     {SKILL_CATEGORY_LABELS[language][category]}:
                   </span>{' '}
-                  {names.join(', ')}
+                  <T>{names.join(', ')}</T>
                 </p>
               )}
             </div>
@@ -524,10 +574,15 @@ function renderSection(key: SectionKey, ctx: Ctx, compact: boolean): ReactNode {
         <ul className="space-y-1">
           {items.map((l) => (
             <li key={l.id} className="break-inside-avoid">
-              <span className="font-medium">{l.language}</span>
+              <span className="font-medium">
+                <T>{l.language}</T>
+              </span>
               {l.fluency && <span> – {FLUENCY_LABELS[language][l.fluency]}</span>}
               {l.certificate.trim() && (
-                <span className="text-neutral-500"> ({l.certificate.trim()})</span>
+                <span className="text-neutral-500">
+                  {' '}
+                  (<T>{l.certificate.trim()}</T>)
+                </span>
               )}
             </li>
           ))}
@@ -544,12 +599,14 @@ function renderSection(key: SectionKey, ctx: Ctx, compact: boolean): ReactNode {
               key={i.id}
               className="rounded-full bg-white px-2 py-0.5 text-[12px] ring-1 ring-brand/30"
             >
-              {i.name}
+              <T>{i.name}</T>
             </li>
           ))}
         </ul>
       ) : (
-        <p>{cv.interests.map((i) => i.name).join(', ')}</p>
+        <p>
+          <T>{cv.interests.map((i) => i.name).join(', ')}</T>
+        </p>
       );
     }
   }
@@ -574,19 +631,35 @@ function Entry({
   return (
     <div className="break-inside-avoid space-y-1">
       <div className="flex items-baseline justify-between gap-4">
-        <p className="font-semibold text-neutral-900">{title}</p>
+        <p className="font-semibold text-neutral-900">
+          <T>{title}</T>
+        </p>
         {meta && <p className="shrink-0 text-[12px] text-neutral-500">{meta}</p>}
       </div>
-      {subtitle && <p className="text-[12.5px] text-neutral-600">{subtitle}</p>}
-      {summary.trim() && <p className="whitespace-pre-line">{summary.trim()}</p>}
+      {subtitle && (
+        <p className="text-[12.5px] text-neutral-600">
+          <T>{subtitle}</T>
+        </p>
+      )}
+      {summary.trim() && (
+        <p className="whitespace-pre-line">
+          <T>{summary.trim()}</T>
+        </p>
+      )}
       {bullets.length > 0 && (
         <ul className="list-disc space-y-0.5 pl-4 marker:text-neutral-400">
           {bullets.map((line, index) => (
-            <li key={index}>{line}</li>
+            <li key={index}>
+              <T>{line}</T>
+            </li>
           ))}
         </ul>
       )}
-      {footer && <p className="text-[12px] text-neutral-600">{footer}</p>}
+      {footer && (
+        <p className="text-[12px] text-neutral-600">
+          <T>{footer}</T>
+        </p>
+      )}
     </div>
   );
 }

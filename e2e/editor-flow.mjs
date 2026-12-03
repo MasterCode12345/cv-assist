@@ -20,6 +20,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const FIXTURES = join(ROOT, 'fixtures', 'cv-samples');
 const BASE = process.env.E2E_BASE_URL ?? `http://localhost:${process.env.WEB_PORT ?? 3001}`;
 const OUT = resolve(process.env.E2E_OUTPUT ?? join(ROOT, 'e2e', 'output'));
 const CHROME =
@@ -33,9 +34,10 @@ const CHROME =
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- Kiểm tra trước khi chạy -------------------------------------------------------------
+let status;
 try {
   const res = await fetch(`${BASE}/api/cv-ai/status`);
-  const status = await res.json();
+  status = await res.json();
   if (!status.aiEnabled) {
     console.error('AI đang tắt (CV_AI_ENABLED=false). Bật lại rồi chạy với CV_AI_PROVIDER=mock.');
     process.exit(2);
@@ -62,6 +64,8 @@ const chrome = spawn(
   [
     '--headless=new',
     '--disable-gpu',
+    // Bật lớp trợ năng: cảnh báo "Blocked aria-hidden…" của Chrome chỉ có khi lớp này chạy
+    '--force-renderer-accessibility',
     '--no-first-run',
     '--no-default-browser-check',
     `--user-data-dir=${profile}`,
@@ -114,8 +118,32 @@ const s = (method, params) => send(method, params, sessionId);
 await s('Page.enable');
 await s('Runtime.enable');
 await s('Network.enable');
+await s('Log.enable');
+await s('DOM.enable');
+await s('Accessibility.enable');
+// Lưới an toàn cho cảnh báo "Blocked aria-hidden…": báo ngay khi aria-hidden="true" được gắn lên
+// tổ tiên của phần tử đang giữ focus, hoặc focus đi vào vùng aria-hidden (đúng điều kiện Chrome cảnh báo)
+await s('Page.addScriptToEvaluateOnNewDocument', {
+  source: `(() => {
+    const report = (el) => {
+      const f = document.activeElement;
+      if (!f || f === document.body || !el.contains(f)) return;
+      const name = (f.getAttribute('aria-label') || f.textContent || '').trim().slice(0, 40);
+      console.warn('Blocked aria-hidden on an element because its descendant retained focus: ' + f.tagName + ' "' + name + '" trong ' + el.tagName + '.' + String(el.className).slice(0, 40));
+    };
+    new MutationObserver((records) => {
+      for (const r of records) if (r.target.getAttribute('aria-hidden') === 'true') report(r.target);
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ['aria-hidden'] });
+    document.addEventListener('focusin', (e) => {
+      const hidden = e.target.closest && e.target.closest('[aria-hidden="true"]');
+      if (hidden) report(hidden);
+    }, true);
+  })()`,
+});
 
 const consoleErrors = [];
+/** Cảnh báo của trình duyệt (kể cả "Blocked aria-hidden…" do Chrome tự in, không qua console.warn). */
+const consoleWarnings = [];
 let dialogAccept = true;
 const dialogs = [];
 let realModel = null;
@@ -125,13 +153,23 @@ listeners.push((msg) => {
     const details = msg.params.exceptionDetails;
     consoleErrors.push(details.exception?.description ?? details.text);
   }
-  if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
-    consoleErrors.push(
-      msg.params.args
-        .map((a) => a.value ?? a.description ?? '')
-        .join(' ')
-        .slice(0, 300),
-    );
+  if (
+    msg.method === 'Runtime.consoleAPICalled' &&
+    (msg.params.type === 'error' || msg.params.type === 'warning')
+  ) {
+    const line = msg.params.args
+      .map((a) => a.value ?? a.description ?? '')
+      .join(' ')
+      .slice(0, 300);
+    (msg.params.type === 'error' ? consoleErrors : consoleWarnings).push(line);
+  }
+  if (msg.method === 'Log.entryAdded') {
+    const { level, text: logText, url } = msg.params.entry;
+    // Lỗi mạng (4xx của các bước cố ý gửi file sai) đã được kiểm tra riêng ở từng bước
+    if (msg.params.entry.source === 'network') return;
+    if (level === 'warning')
+      consoleWarnings.push(`${logText}${url ? ` (${url})` : ''}`.slice(0, 300));
+    if (level === 'error') consoleErrors.push(logText.slice(0, 300));
   }
   if (msg.method === 'Page.javascriptDialogOpening') {
     dialogs.push(msg.params.message);
@@ -188,6 +226,11 @@ const fieldByLabel = (label) =>
   `(() => { const l = [...document.querySelectorAll('label')].find((x) => x.offsetParent !== null && x.textContent.trim() === ${JSON.stringify(label)}); return l && document.getElementById(l.htmlFor); })()`;
 const PREVIEW = `document.querySelector('aside[aria-label="Xem trước trực tiếp"]')`;
 const SKILL_CHIPS = `document.querySelector('section[aria-label="Kỹ năng AI gợi ý"]')`;
+/** Nút Hoàn tác của thanh "Đã dùng gợi ý của AI" (không phải nút trong toast). */
+const APPLIED_BAR_UNDO = `[...document.querySelectorAll('[data-ai-applied] button')].find((b) => b.offsetParent !== null && b.textContent.trim() === 'Hoàn tác')`;
+const PRINT_PREVIEW = `document.querySelector('[data-print-preview]')`;
+const PARSE_INPUT = `document.querySelector('[data-parse-file-input]')`;
+const PARSE_DIALOG = `document.querySelector('[data-parse-step]')`;
 
 /** Bấm bằng sự kiện chuột thật (Radix cần pointer events). */
 async function click(expression, label) {
@@ -206,6 +249,31 @@ async function click(expression, label) {
     });
   }
   await sleep(120);
+}
+/** Chờ một phần tử đứng yên (hộp thoại căn giữa dịch chuyển khi nội dung vừa hiện ra). */
+async function settle(expression, timeout = 3000) {
+  const start = Date.now();
+  let last = '';
+  while (Date.now() - start < timeout) {
+    const rect = await evaluate(
+      `(() => { const r = (${expression})?.getBoundingClientRect(); return r ? [r.x, r.y, r.width, r.height].map(Math.round).join(',') : ''; })()`,
+    );
+    if (rect && rect === last) return;
+    last = rect;
+    await sleep(150);
+  }
+}
+/** Nhấn một phím (ví dụ Escape) như bàn phím thật. */
+async function press(key) {
+  for (const type of ['keyDown', 'keyUp']) {
+    await s('Input.dispatchKeyEvent', {
+      type,
+      key,
+      code: key,
+      windowsVirtualKeyCode: key === 'Escape' ? 27 : 0,
+    });
+  }
+  await sleep(200);
 }
 async function type(expression, text, label) {
   await click(expression, label);
@@ -239,6 +307,13 @@ async function navigate(url) {
   await sleep(300);
   await waitFor(`document.readyState === 'complete'`, `tải ${url}`, 30000);
   await sleep(400);
+}
+/** Chọn file cho <input type="file"> như người dùng (sự kiện change thật). */
+async function setFile(inputExpr, path) {
+  const { result } = await s('Runtime.evaluate', { expression: inputExpr });
+  if (!result.objectId) throw new Error(`Không thấy ô chọn file: ${inputExpr}`);
+  await s('DOM.setFileInputFiles', { files: [path], objectId: result.objectId });
+  await sleep(250);
 }
 const value = (expr) => evaluate(`(${expr})?.value ?? null`);
 const text = (expr) => evaluate(`(${expr})?.textContent ?? ''`);
@@ -342,6 +417,22 @@ try {
   await type(fieldByLabel('Họ và tên'), 'Nguyễn Văn Giả', 'Họ và tên');
   await click(visibleByText('button', 'Cải thiện'), 'Cải thiện');
   await waitFor(visibleByText('[role="menuitem"]', 'Viết chuyên nghiệp hơn'), 'menu Cải thiện');
+  // Đóng bằng Esc: focus trở về nút "Cải thiện"; mở lại khi nút còn giữ focus là lúc Chrome báo
+  // "Blocked aria-hidden on an element because its descendant retained focus" nếu menu là modal
+  await press('Escape');
+  check(
+    await evaluate(`document.activeElement?.textContent.includes('Cải thiện')`),
+    'Esc đóng menu, focus về nút "Cải thiện"',
+  );
+  const warningsBefore = consoleWarnings.length;
+  await click(visibleByText('button', 'Cải thiện'), 'Cải thiện (mở lại khi nút đang giữ focus)');
+  await waitFor(visibleByText('[role="menuitem"]', 'Viết chuyên nghiệp hơn'), 'menu Cải thiện');
+  await sleep(300);
+  check(
+    consoleWarnings.length === warningsBefore &&
+      !(await evaluate(`Boolean(document.querySelector('[aria-hidden="true"] :focus'))`)),
+    'mở menu không gắn aria-hidden lên vùng đang giữ focus (0 cảnh báo)',
+  );
   await shot('02-improve-menu');
   await click(
     visibleByText('[role="menuitem"]', 'Viết chuyên nghiệp hơn'),
@@ -358,11 +449,16 @@ try {
     (await value(fieldByLabel('Mục tiêu nghề nghiệp'))).includes('giả lập'),
     'bấm Dùng → nội dung được thay',
   );
-  await click(visibleByText('div button', 'Hoàn tác', true), 'Hoàn tác');
+  check(
+    await evaluate(`Boolean(${APPLIED_BAR_UNDO})`),
+    'thanh "Đã dùng gợi ý của AI" có nút Hoàn tác riêng (không chỉ trong toast)',
+  );
+  await shot('03b-applied-bar');
+  await click(APPLIED_BAR_UNDO, 'Hoàn tác (nút trên thanh "Đã dùng gợi ý của AI")');
   await sleep(200);
   check(
     (await value(fieldByLabel('Mục tiêu nghề nghiệp'))) === summaryAfterDraft,
-    'bấm Hoàn tác → về nội dung cũ',
+    'bấm Hoàn tác trên thanh → về nội dung cũ',
   );
 
   step('4. "Gợi ý bằng AI" cho mục tiêu nghề nghiệp (stream)');
@@ -414,6 +510,26 @@ try {
     (await value(fieldByLabel('Thành tích nổi bật (gạch đầu dòng)'))).split('\n').length >= 3,
     'gạch đầu dòng đã điền vào ô',
   );
+  const marks = await evaluate(
+    `(() => { const f = ${fieldByLabel('Thành tích nổi bật (gạch đầu dòng)')}; const layer = f.parentElement.querySelector('[data-placeholder-marks]'); if (!layer) return null; const fr = f.getBoundingClientRect(); const m = [...layer.querySelectorAll('mark')]; return { texts: m.map((x) => x.textContent), inside: m.length > 0 && m.every((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.top >= fr.top - 1 && r.bottom <= fr.bottom + 1 && r.left >= fr.left - 1 && r.right <= fr.right + 1; }), bg: m[0] ? getComputedStyle(m[0]).backgroundColor : '' }; })()`,
+  );
+  check(
+    Boolean(marks?.texts.includes('[X%]') && marks.inside && marks.bg !== 'rgba(0, 0, 0, 0)'),
+    `placeholder [X%] được tô vàng ngay trong ô gạch đầu dòng (${marks?.texts.join(', ')})`,
+  );
+  check(
+    await evaluate(
+      `[...${PREVIEW}.querySelectorAll('mark[data-cv-placeholder]')].some((m) => m.textContent === '[X%]')`,
+    ),
+    'bản xem trước trên màn hình tô vàng [X%]',
+  );
+  check(
+    await evaluate(
+      `!${PRINT_PREVIEW}.querySelector('mark') && ${PRINT_PREVIEW}.textContent.includes('[X%]')`,
+    ),
+    'bản in không tô vàng (chữ [X%] vẫn giữ nguyên)',
+  );
+  await shot('06b-placeholder-in-field');
 
   step('6. Tab Kỹ năng: chip gợi ý + Ngoại ngữ');
   await click(`document.getElementById('tab-skills')`, 'tab Kỹ năng');
@@ -441,6 +557,173 @@ try {
   check(
     (await text(PREVIEW)).includes('Tiếng Anh – Khá (IELTS 7.0)'),
     'bản xem trước: "Tiếng Anh – Khá (IELTS 7.0)" trong mục NGOẠI NGỮ',
+  );
+
+  step('6b. Xuất PDF khi còn placeholder → "CV còn N chỗ cần điền" → bấm một chỗ → tới đúng ô');
+  await evaluate(
+    `(() => { window.__printed = 0; window.print = () => { window.__printed++; }; })()`,
+  );
+  await click(visibleByText('button', 'Xuất PDF'), 'Xuất PDF');
+  await waitFor(
+    `document.querySelector('[data-placeholder-check]')`,
+    'hộp thoại "CV còn N chỗ cần điền"',
+  );
+  const checkTitle = await text(
+    `document.querySelector('[data-placeholder-check] [data-slot="dialog-title"]')`,
+  );
+  const hitCount = await evaluate(`document.querySelectorAll('[data-placeholder-hit]').length`);
+  check(
+    checkTitle === `CV còn ${hitCount} chỗ cần điền` && hitCount > 0,
+    `hộp thoại "${checkTitle}" liệt kê ${hitCount} chỗ`,
+  );
+  check((await evaluate('window.__printed')) === 0, 'chưa in khi người dùng chưa chọn');
+  await shot('07a-placeholder-check');
+  await click(
+    `[...document.querySelectorAll('[data-placeholder-hit]')].find((b) => b.dataset.placeholderHit.startsWith('work.0.highlights'))`,
+    'chỗ [X%] trong Kinh nghiệm',
+  );
+  await waitFor(`!document.querySelector('[data-placeholder-check]')`, 'hộp thoại đóng');
+  await sleep(400);
+  const jumped = await evaluate(
+    `(() => { const el = document.activeElement; return { tab: document.querySelector('[role="tab"][data-state="active"]')?.id, tag: el?.tagName, selected: el?.value?.slice(el.selectionStart, el.selectionEnd) }; })()`,
+  );
+  check(
+    jumped.tab === 'tab-experience' && jumped.tag === 'TEXTAREA' && jumped.selected === '[X%]',
+    `bấm một chỗ → mở tab Kinh nghiệm, con trỏ ở ô đó và chọn sẵn "${jumped.selected}"`,
+  );
+  await click(visibleByText('button', 'Xuất PDF'), 'Xuất PDF (lần 2)');
+  await waitFor(`document.querySelector('[data-placeholder-check]')`, 'hộp thoại lần 2');
+  await click(visibleByText('[data-placeholder-check] button', 'Vẫn xuất PDF'), 'Vẫn xuất PDF');
+  await waitFor('window.__printed === 1', 'mở hộp thoại in', 5000);
+  ok('"Vẫn xuất PDF" vẫn cho xuất');
+
+  step(
+    '6c. Up CV có sẵn (model giả): chọn file → đồng ý → xem lại; không ghi gì trước khi xác nhận',
+  );
+  await click(`document.getElementById('tab-personal')`, 'tab Cá nhân');
+  const previewBefore = await text(PREVIEW);
+  const openParse = async () => {
+    await click(`document.querySelector('button[aria-label="Thêm tùy chọn"]')`, 'menu ⋯');
+    await waitFor(visibleByText('[role="menuitem"]', 'Up CV có sẵn'), 'mục "Up CV có sẵn"');
+    await click(visibleByText('[role="menuitem"]', 'Up CV có sẵn'), 'Up CV có sẵn');
+    await waitFor(`document.querySelector('[data-parse-step="upload"]')`, 'hộp thoại tải CV');
+  };
+  const analyse = async (file) => {
+    await setFile(PARSE_INPUT, join(FIXTURES, file));
+    await click(`${PARSE_DIALOG}.querySelector('[role="checkbox"]')`, 'tick đồng ý xử lý dữ liệu');
+    await click(visibleByText('[data-parse-step] button', 'Phân tích CV'), 'Phân tích CV');
+    await waitFor(`document.querySelector('[data-parse-step="review"]')`, 'màn xem lại', 30000);
+    await settle(PARSE_DIALOG);
+  };
+  await openParse();
+  const uploadText = await text(PARSE_DIALOG);
+  check(!uploadText.includes('sắp có'), 'đã bỏ "sắp có"');
+  if (status.freeTier) {
+    check(
+      uploadText.includes('Bản demo đang dùng key miễn phí — không tải CV thật'),
+      'cảnh báo "Bản demo đang dùng key miễn phí — không tải CV thật" (CV_AI_FREE_TIER=true)',
+    );
+  }
+  check(
+    uploadText.includes('Tôi đồng ý') && uploadText.includes('chờ bộ phận pháp lý duyệt'),
+    'có dòng xin đồng ý xử lý dữ liệu (bản tạm, chờ pháp lý duyệt)',
+  );
+  writeFileSync(join(profile, 'cv-cu.doc'), 'File Word cũ giả');
+  await setFile(PARSE_INPUT, join(profile, 'cv-cu.doc'));
+  check(
+    (await text(PARSE_DIALOG)).includes('lưu lại thành DOCX hoặc PDF'),
+    'chọn file .doc → báo lỗi tiếng Việt, gợi ý lưu lại thành DOCX/PDF',
+  );
+  writeFileSync(join(profile, 'cv-qua-lon.pdf'), Buffer.alloc(5 * 1024 * 1024 + 10, 0x20));
+  await setFile(PARSE_INPUT, join(profile, 'cv-qua-lon.pdf'));
+  check((await text(PARSE_DIALOG)).includes('vượt quá 5 MB'), 'file > 5 MB → báo lỗi tiếng Việt');
+  await setFile(PARSE_INPUT, join(FIXTURES, 'vi-2cot-marketing.pdf'));
+  check(
+    (await text(`${PARSE_DIALOG}.querySelector('[data-selected-file]')`)).includes(
+      'vi-2cot-marketing.pdf',
+    ),
+    'chọn file PDF hợp lệ → hiện tên file',
+  );
+  check(
+    await evaluate(`${visibleByText('[data-parse-step] button', 'Phân tích CV')}.disabled`),
+    'chưa tick đồng ý → chưa bấm được "Phân tích CV"',
+  );
+  await click(`${PARSE_DIALOG}.querySelector('[role="checkbox"]')`, 'tick đồng ý xử lý dữ liệu');
+  await shot('07b-parse-upload');
+  await click(visibleByText('[data-parse-step] button', 'Phân tích CV'), 'Phân tích CV');
+  await waitFor(`document.querySelector('[data-parse-step="review"]')`, 'màn xem lại', 30000);
+  await settle(PARSE_DIALOG);
+  await shot('07c-parse-review');
+  const reviewText = await text(PARSE_DIALOG);
+  check((await text(PREVIEW)) === previewBefore, 'đang xem lại: CV chưa bị đổi');
+  const address = await evaluate(
+    `(() => { const el = document.querySelector('[data-uncertain-field="basics.location.address"]'); return el ? { applied: el.dataset.applied, text: el.textContent } : null; })()`,
+  );
+  check(
+    address?.applied === 'false' &&
+      address.text.includes('Sanitizer and gmail.com') &&
+      address.text.includes('nhận nhầm'),
+    'địa chỉ "Sanitizer and gmail.com" bị giữ lại, tô vàng kèm lý do (lỗi a)',
+  );
+  check(!/[\uE000-\uF8FF▯□]/u.test(reviewText), 'không còn ký tự icon "▯" (lỗi b)');
+  check(
+    reviewText.includes('Lê Thị Mai') && reviewText.includes('lethimai.marketing@example.com'),
+    'họ tên, email đọc đúng',
+  );
+  check(
+    (await text(`${PARSE_DIALOG}.querySelector('[aria-label="Ngôn ngữ CV"]')`)).includes(
+      'Tiếng Việt',
+    ),
+    'ngôn ngữ CV tự đặt theo ngôn ngữ nhận diện (Tiếng Việt)',
+  );
+  check(
+    await evaluate(
+      `document.querySelector('[data-parse-section="basics"] input[value="merge"]').checked`,
+    ),
+    'mục Thông tin cá nhân mặc định "Gộp" (CV đang có dữ liệu)',
+  );
+  await click(visibleByText('[data-parse-step] button', 'Hủy, không dùng'), 'Hủy, không dùng');
+  await waitFor(`!${PARSE_DIALOG}`, 'hộp thoại đóng');
+  check((await text(PREVIEW)) === previewBefore, 'bấm Hủy → CV không đổi');
+
+  await openParse();
+  await analyse('vi-2cot-marketing.pdf');
+  await click(
+    `[...document.querySelectorAll('[data-parse-section="basics"] label')].find((l) => l.textContent.trim() === 'Ghi đè')`,
+    'Thông tin cá nhân: Ghi đè',
+  );
+  check(
+    await evaluate(
+      `document.querySelector('[data-parse-section="basics"] input[value="overwrite"]').checked`,
+    ),
+    'chọn "Ghi đè" cho mục Thông tin cá nhân',
+  );
+  check((await text(PREVIEW)) === previewBefore, 'đổi lựa chọn vẫn chưa ghi gì vào CV');
+  await click(visibleByText('[data-parse-step] button', 'Áp dụng vào CV'), 'Áp dụng vào CV');
+  await waitFor(`!${PARSE_DIALOG}`, 'hộp thoại đóng sau khi áp dụng');
+  check(
+    (await value(fieldByLabel('Họ và tên'))) === 'Lê Thị Mai' &&
+      (await value(fieldByLabel('Email'))) === 'lethimai.marketing@example.com',
+    'bấm "Áp dụng vào CV" → họ tên, email theo file',
+  );
+  check(
+    (await value(fieldByLabel('Địa chỉ'))) !== 'Sanitizer and gmail.com',
+    'địa chỉ bị giữ lại không được điền (chưa tick "Vẫn dùng")',
+  );
+  const APPLIED_TOAST = `[...document.querySelectorAll('[data-sonner-toast]')].find((t) => t.textContent.includes('Đã áp dụng dữ liệu từ CV'))`;
+  // Toast trượt vào từ mép trên: chờ nằm yên rồi mới bấm
+  await waitFor(`${APPLIED_TOAST}?.getBoundingClientRect().top >= 0`, 'toast "Đã áp dụng…"');
+  await sleep(400);
+  await shot('07d-after-apply');
+  await click(
+    `[...${APPLIED_TOAST}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Hoàn tác')`,
+    'Hoàn tác (toast)',
+  );
+  await sleep(300);
+  check(
+    (await value(fieldByLabel('Họ và tên'))) === 'Nguyễn Văn Giả' &&
+      (await text(PREVIEW)) === previewBefore,
+    'Hoàn tác → CV về như trước khi tải lên',
   );
 
   step('7. Lưu bản nháp → tải lại → đúng dữ liệu');
@@ -531,6 +814,19 @@ try {
     (await evaluate(fade('right'))) === 'true' && (await evaluate(fade('left'))) === 'false',
     'mép phải dãy tab có lớp mờ (còn tab bên phải), mép trái không',
   );
+  await type(fieldByLabel('Tỉnh / Thành phố'), ' ', 'sửa một ô (390px)');
+  await sleep(200);
+  const saveStatus = await evaluate(
+    `(() => { const el = document.querySelector('[data-save-status]'); const r = el.getBoundingClientRect(); return { text: el.textContent, right: r.right, full: el.scrollWidth <= el.clientWidth + 1 }; })()`,
+  );
+  check(
+    saveStatus.text === 'Có thay đổi chưa lưu' && saveStatus.right <= 390 && saveStatus.full,
+    `"${saveStatus.text}" hiện đủ, không bị cắt ở 390px`,
+  );
+  check(
+    await evaluate(`Boolean(document.querySelector('[data-unsaved-dot]'))`),
+    'nút "Lưu bản nháp" có chấm cam khi còn thay đổi chưa lưu',
+  );
   await shot('10-mobile-top');
   await evaluate(
     `(() => { const l = document.querySelector('[role="tablist"]'); l.scrollLeft = l.scrollWidth; })()`,
@@ -560,7 +856,69 @@ try {
     (await evaluate('document.documentElement.scrollWidth')) <= 390,
     'khung đề xuất không làm tràn ngang ở 390px',
   );
-  await click(visibleByText('button', 'Bỏ', true), 'Bỏ');
+  const summaryBefore390 = await value(fieldByLabel('Mục tiêu nghề nghiệp'));
+  await click(visibleByText('button', 'Dùng', true), 'Dùng (390px)');
+  const barUndo = await evaluate(
+    `(() => { const b = ${APPLIED_BAR_UNDO}; if (!b) return null; const r = b.getBoundingClientRect(); return { left: r.left, right: r.right }; })()`,
+  );
+  check(
+    barUndo !== null && barUndo.left >= 0 && barUndo.right <= 390,
+    'thanh "Đã dùng gợi ý của AI" có nút Hoàn tác, nằm gọn trong màn hình 390px',
+  );
+  await shot('14-mobile-applied-bar');
+  await click(APPLIED_BAR_UNDO, 'Hoàn tác trên thanh (390px)');
+  await sleep(200);
+  check(
+    (await value(fieldByLabel('Mục tiêu nghề nghiệp'))) === summaryBefore390,
+    'Hoàn tác trên thanh ở 390px → về nội dung cũ',
+  );
+
+  step('11. /tao-cv: "Up CV có sẵn" → ảnh chụp CV → tạo CV (390px)');
+  dialogAccept = true;
+  await navigate(`${BASE}/tao-cv`);
+  check(
+    !(await evaluate(`document.body.textContent.includes('Sắp có')`)),
+    'thẻ "Up CV có sẵn" không còn nhãn "Sắp có"',
+  );
+  await waitFor(
+    `${visibleByText('button', 'Tải CV lên')} && !${visibleByText('button', 'Tải CV lên')}.disabled`,
+    'nút "Tải CV lên" bật',
+  );
+  await click(visibleByText('button', 'Tải CV lên'), 'Tải CV lên');
+  await waitFor(`document.querySelector('[data-parse-step="upload"]')`, 'hộp thoại tải CV');
+  await analyse('vi-2cot-anh-chup.png');
+  const photoReview = await text(PARSE_DIALOG);
+  check(
+    photoReview.includes('ảnh chụp hoặc bản scan'),
+    'ảnh chụp: cảnh báo không đối chiếu được với chữ trong file',
+  );
+  const box = await evaluate(
+    `(() => { const r = ${PARSE_DIALOG}.getBoundingClientRect(); return { left: r.left, right: r.right }; })()`,
+  );
+  check(
+    box.left >= 0 &&
+      box.right <= 390 &&
+      (await evaluate('document.documentElement.scrollWidth')) <= 390,
+    'màn xem lại vừa màn hình 390px',
+  );
+  await shot('15-mobile-parse-review');
+  await click(
+    `document.querySelector('[data-uncertain-field="basics.name"] [role="checkbox"]')`,
+    'Vẫn dùng: họ tên',
+  );
+  await click(visibleByText('[data-parse-step] button', 'Tạo CV từ dữ liệu này'), 'Tạo CV');
+  await waitFor(
+    `/\\/tao-cv\\/soan\\/[0-9a-f-]{36}/.test(location.pathname)`,
+    'mở trình soạn với CV vừa tạo',
+    20000,
+  );
+  await waitFor(fieldByLabel('Họ và tên'), 'trình soạn');
+  check(
+    (await value(fieldByLabel('Họ và tên'))) === 'Lê Thị Mai' &&
+      (await value(fieldByLabel('Email'))) === '',
+    'CV mới: họ tên đã tick "Vẫn dùng" được điền, email chưa tick thì để trống',
+  );
+  await shot('16-mobile-created-from-photo');
 } catch (error) {
   failures++;
   console.log(`\n✘ DỪNG: ${error.message}`);
@@ -569,6 +927,9 @@ try {
   console.log(`\nLỗi console trong trình duyệt: ${consoleErrors.length}`);
   for (const e of consoleErrors.slice(0, 10)) console.log(`  - ${e}`);
   if (consoleErrors.length) failures++;
+  console.log(`Cảnh báo console trong trình duyệt: ${consoleWarnings.length}`);
+  for (const w of consoleWarnings.slice(0, 10)) console.log(`  - ${w}`);
+  if (consoleWarnings.length) failures++;
   console.log(
     failures ? `\nKẾT QUẢ: ${failures} kiểm tra không đạt` : '\nKẾT QUẢ: tất cả kiểm tra đều đạt',
   );

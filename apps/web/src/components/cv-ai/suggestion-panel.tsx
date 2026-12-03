@@ -8,6 +8,7 @@ import {
   Undo2Icon,
   XIcon,
 } from 'lucide-react';
+import { splitPlaceholders } from '@cv-assist/cv-schema';
 import { Fragment, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -15,16 +16,15 @@ import type { ProposalMeta, ProposalState } from './use-proposal';
 
 /** Tô màu các placeholder [ ] để người dùng thấy chỗ cần tự điền. */
 export function HighlightPlaceholders({ text }: { text: string }) {
-  const parts = text.split(/(\[[^\]]+\])/g);
   return (
     <>
-      {parts.map((part, i) =>
-        /^\[[^\]]+\]$/.test(part) ? (
+      {splitPlaceholders(text).map((part, i) =>
+        part.placeholder ? (
           <mark key={i} className="rounded bg-amber-100 px-0.5 text-amber-900">
-            {part}
+            {part.text}
           </mark>
         ) : (
-          <Fragment key={i}>{part}</Fragment>
+          <Fragment key={i}>{part.text}</Fragment>
         ),
       )}
     </>
@@ -71,14 +71,26 @@ export function SuggestionPanel<T>({
 
   if (state.status === 'applied') {
     return (
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-brand/20 bg-brand-soft/50 px-3 py-1.5 text-sm">
+      <div
+        data-ai-applied
+        className="flex flex-wrap items-center gap-2 rounded-lg border border-brand/20 bg-brand-soft/50 px-3 py-1.5 text-sm"
+      >
         <CheckIcon className="size-4 text-brand" />
         <span className="mr-auto text-brand-strong">Đã dùng gợi ý của AI.</span>
-        {canUndo && (
-          <Button size="sm" variant="ghost" onClick={onUndo}>
-            <Undo2Icon /> Hoàn tác
-          </Button>
-        )}
+        {/* Luôn có nút Hoàn tác trên thanh (không chỉ trong toast). Người dùng đã sửa tiếp nội dung
+            thì bấm sẽ được giải thích vì sao không hoàn tác (không xóa phần tự sửa). */}
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={onUndo}
+          aria-disabled={!canUndo}
+          className={cn(!canUndo && 'text-muted-foreground')}
+          {...(canUndo
+            ? {}
+            : { title: 'Nội dung đã sửa sau khi dùng gợi ý nên không hoàn tác được' })}
+        >
+          <Undo2Icon /> Hoàn tác
+        </Button>
         <Button size="icon-sm" variant="ghost" onClick={onClose} aria-label="Đóng">
           <XIcon />
         </Button>

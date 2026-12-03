@@ -20,7 +20,7 @@ export type ProposalState<T> =
   | { status: 'streaming'; text: string }
   | { status: 'ready'; value: T; meta: ProposalMeta }
   | { status: 'error'; message: string; retry: () => void }
-  | { status: 'applied'; previous: T; applied: T };
+  | { status: 'applied'; previous: T; applied: T; meta: ProposalMeta };
 
 /**
  * Vòng đời một đề xuất của AI cho MỘT ô: tải → đề xuất → Dùng / Bỏ → (Hoàn tác).
@@ -104,7 +104,7 @@ export function useProposal<T>(options: {
     const previous = latest.current.current;
     const { value, meta } = state;
     latest.current.apply(value);
-    setState({ status: 'applied', previous, applied: value });
+    setState({ status: 'applied', previous, applied: value, meta });
     client.feedback({ requestId: meta.requestId, accepted: true, item: meta.item });
     toast.success('Đã dùng gợi ý của AI.', {
       action: { label: 'Hoàn tác', onClick: () => undo(previous, value, meta) },
@@ -129,7 +129,8 @@ export function useProposal<T>(options: {
     use,
     dismiss,
     canUndo,
-    undoApplied: () => state.status === 'applied' && undo(state.previous, state.applied),
+    undoApplied: () =>
+      state.status === 'applied' && undo(state.previous, state.applied, state.meta),
     close: () => setState({ status: 'idle' }),
     busy: state.status === 'loading' || state.status === 'streaming',
   };

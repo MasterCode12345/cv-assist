@@ -13,7 +13,10 @@ import { foldDiacritics } from '../lib/text.js';
 import { draftPrompt } from '../prompts/index.js';
 import type { DraftLlmOutput } from '../prompts/draft.prompt.js';
 import { EXPERIENCE_LEVEL } from '../prompts/shared/skills-rules.js';
-import { findUnsupportedCredentials } from '../services/credential-guard.js';
+import {
+  findUnsupportedCredentials,
+  findUnsupportedWorkplaceTypes,
+} from '../services/credential-guard.js';
 import { collectNumberKeys, guardNumbers } from '../services/number-guard.js';
 import { setQuotaHeaders } from '../services/quota.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
@@ -84,9 +87,12 @@ export function cleanDraft(
     output.summaries
       .map(tidy)
       .filter((s) => s.length > 0 && s.length <= LIMITS.summary)
-      // Bỏ phương án tự thêm bằng cấp/trường học người dùng chưa khai ("Cử nhân Marketing…")
+      // Bỏ phương án tự thêm bằng cấp/trường học ("Cử nhân Marketing…") hay loại nơi làm việc
+      // ("các agency", "tập đoàn") người dùng chưa khai
       .filter((s) => {
-        const unsupported = findUnsupportedCredentials(s, sources).length > 0;
+        const unsupported =
+          findUnsupportedCredentials(s, sources).length > 0 ||
+          findUnsupportedWorkplaceTypes(s, sources).length > 0;
         if (unsupported) droppedItems++;
         return !unsupported;
       })
