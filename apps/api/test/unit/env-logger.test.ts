@@ -16,7 +16,14 @@ describe('parseEnv', () => {
   });
 
   it('đọc CV_AI_ENABLED và API_PORT từ chuỗi', () => {
-    const env = parseEnv({ ...VALID_ENV, CV_AI_ENABLED: 'true', API_PORT: '4100' });
+    const env = parseEnv({
+      ...VALID_ENV,
+      CV_AI_ENABLED: 'true',
+      API_PORT: '4100',
+      CV_AI_MODEL: 'gemini-3.8-flash',
+      CV_AI_MODEL_FAST: 'gemini-3.5-flash-lite',
+      GOOGLE_GENERATIVE_AI_API_KEY: 'fake-key-for-tests',
+    });
     expect(env.CV_AI_ENABLED).toBe(true);
     expect(env.API_PORT).toBe(4100);
   });

@@ -1,0 +1,198 @@
+import {
+  AiStatusResponseSchema,
+  DraftIdSchema,
+  DraftInputSchema,
+  DraftListResponseSchema,
+  DraftSchema,
+  ErrorResponseSchema,
+  FeedbackRequestSchema,
+  HEADERS,
+  HealthResponseSchema,
+  ImproveTextRequestSchema,
+  ImproveTextResponseSchema,
+  SkillsRequestSchema,
+  SkillsResponseSchema,
+  UserIdSchema,
+} from '@cv-assist/cv-schema';
+import { z } from 'zod';
+import { createDocument } from 'zod-openapi';
+
+/*
+ * Tài liệu OpenAPI sinh từ schema Zod trong @cv-assist/cv-schema (một nguồn duy nhất).
+ * Phục vụ tại GET /api/cv-ai/openapi.json; bản commit ở docs/cv-assist/openapi.json
+ * (`npm run openapi:generate`; test sẽ báo nếu file cũ hơn code).
+ */
+
+const userHeader = z.object({ [HEADERS.userId]: UserIdSchema });
+const json = <T extends z.ZodType>(schema: T) => ({ 'application/json': { schema } });
+const error = (description: string) => ({ description, content: json(ErrorResponseSchema) });
+
+const aiResponseHeaders = z.object({
+  [HEADERS.requestId]: z.uuid().meta({ description: 'Id của request AI (dùng cho /feedback).' }),
+  [HEADERS.quotaLimit]: z.string().meta({ description: 'Số lượt AI mỗi ngày.' }),
+  [HEADERS.quotaRemaining]: z.string().meta({ description: 'Số lượt còn lại hôm nay.' }),
+  [HEADERS.model]: z.string().meta({ description: 'Model thực sự đã tạo ra kết quả.' }),
+  [HEADERS.modelFallbackFrom]: z
+    .string()
+    .optional()
+    .meta({ description: 'Chỉ có khi đã tự chuyển model: model ban đầu bị quá tải/hết giờ.' }),
+});
+
+const aiErrors = {
+  '400': error('VALIDATION_ERROR: dữ liệu không hợp lệ (details.issues).'),
+  '401': error('UNAUTHORIZED: thiếu hoặc sai x-api-key.'),
+  '413': error('INPUT_TOO_LONG: body quá lớn.'),
+  '429': error('RATE_LIMITED: hết lượt trong ngày (details: limit, remaining, resetAt).'),
+  '502': error('AI_PROVIDER_ERROR hoặc AI_OUTPUT_INVALID.'),
+  '503': error(
+    'AI_BUSY: provider quá tải hoặc chạm giới hạn mỗi phút (đã thử lại 2 lần; tác vụ dùng model main đã tự chuyển sang model fast mà vẫn lỗi; có header Retry-After nếu biết) · AI_DISABLED: module AI đang tắt.',
+  ),
+  '504': error('AI_TIMEOUT: model phản hồi quá lâu.'),
+};
+
+const draftNotFound = { '404': error('NOT_FOUND: không có bản nháp này (hoặc của người khác).') };
+
+export function buildOpenApiDocument(): ReturnType<typeof createDocument> {
+  return createDocument({
+    openapi: '3.1.0',
+    info: {
+      title: 'cv-assist API',
+      version: '0.1.0',
+      description:
+        'Service AI cho trình tạo CV. Mọi request phải có header x-api-key; các route /api/* cần thêm x-user-id. Lỗi luôn có dạng { error: { code, message } } với message tiếng Việt. Chỉ test bằng CV giả khi chưa dùng API key trả phí.',
+    },
+    servers: [{ url: 'http://localhost:4000', description: 'Máy dev' }],
+    security: [{ apiKey: [] }],
+    components: {
+      securitySchemes: {
+        apiKey: { type: 'apiKey', in: 'header', name: HEADERS.apiKey },
+      },
+    },
+    paths: {
+      '/health': {
+        get: {
+          summary: 'Kiểm tra service và database',
+          responses: {
+            '200': {
+              description: 'Service và database đều ổn.',
+              content: json(HealthResponseSchema),
+            },
+            '401': error('UNAUTHORIZED'),
+            '503': { description: 'Database lỗi.', content: json(HealthResponseSchema) },
+          },
+        },
+      },
+      '/api/cv-ai/status': {
+        get: {
+          summary: 'Module AI có đang bật không',
+          requestParams: { header: userHeader },
+          responses: {
+            '200': { description: 'Trạng thái module AI.', content: json(AiStatusResponseSchema) },
+            '401': error('UNAUTHORIZED'),
+          },
+        },
+      },
+      '/api/cv-ai/skills': {
+        post: {
+          summary: 'Gợi ý kỹ năng theo ngành, chuyên môn, số năm kinh nghiệm',
+          description:
+            'Kết quả được cache theo ngành + chuyên môn + nhóm số năm + ngôn ngữ + phiên bản prompt + model. Trúng cache (cached = true) không tính lượt. Kỹ năng đã có (existingSkills) bị loại khỏi kết quả.',
+          requestParams: { header: userHeader },
+          requestBody: { content: json(SkillsRequestSchema) },
+          responses: {
+            '200': {
+              description: 'Gợi ý kỹ năng theo 3 nhóm.',
+              headers: aiResponseHeaders,
+              content: json(SkillsResponseSchema),
+            },
+            ...aiErrors,
+          },
+        },
+      },
+      '/api/cv-ai/improve-text': {
+        post: {
+          summary: 'Cải thiện đoạn văn: sửa lỗi, chuyên nghiệp hơn, ngắn gọn hơn, dịch',
+          description:
+            'fix và shorten dùng model fast; professional và translate dùng model main, và tự chuyển sang model fast (một lần) nếu model main quá tải hoặc hết giờ. Response cho biết model đã dùng (model, fallbackFrom). Mỗi request chỉ trừ một lượt.',
+          requestParams: { header: userHeader },
+          requestBody: { content: json(ImproveTextRequestSchema) },
+          responses: {
+            '200': {
+              description: 'Đoạn văn đã cải thiện (chỉ là đề xuất; giao diện không tự ghi đè).',
+              headers: aiResponseHeaders,
+              content: json(ImproveTextResponseSchema),
+            },
+            ...aiErrors,
+          },
+        },
+      },
+      '/api/cv-ai/feedback': {
+        post: {
+          summary: 'Ghi nhận người dùng bấm Dùng hay Bỏ một gợi ý',
+          requestParams: { header: userHeader },
+          requestBody: { content: json(FeedbackRequestSchema) },
+          responses: {
+            '204': { description: 'Đã ghi nhận.' },
+            '400': error('VALIDATION_ERROR'),
+            '401': error('UNAUTHORIZED'),
+            '404': error('NOT_FOUND: requestId không tồn tại hoặc không thuộc người dùng này.'),
+            '503': error('AI_DISABLED'),
+          },
+        },
+      },
+      '/api/cv-ai/openapi.json': {
+        get: {
+          summary: 'Tài liệu OpenAPI này',
+          requestParams: { header: userHeader },
+          responses: { '200': { description: 'Tài liệu OpenAPI 3.1.' } },
+        },
+      },
+      '/api/cv-drafts': {
+        get: {
+          summary: '(Demo) Danh sách bản nháp của người dùng',
+          requestParams: { header: userHeader },
+          responses: {
+            '200': { description: 'Danh sách bản nháp.', content: json(DraftListResponseSchema) },
+            '401': error('UNAUTHORIZED'),
+          },
+        },
+        post: {
+          summary: '(Demo) Tạo bản nháp',
+          requestParams: { header: userHeader },
+          requestBody: { content: json(DraftInputSchema) },
+          responses: {
+            '201': { description: 'Đã tạo.', content: json(DraftSchema) },
+            '400': error('VALIDATION_ERROR (kể cả khi vượt số bản nháp tối đa).'),
+            '401': error('UNAUTHORIZED'),
+            '413': error('INPUT_TOO_LONG'),
+          },
+        },
+      },
+      '/api/cv-drafts/{id}': {
+        get: {
+          summary: '(Demo) Lấy một bản nháp',
+          requestParams: { header: userHeader, path: z.object({ id: DraftIdSchema }) },
+          responses: {
+            '200': { description: 'Bản nháp.', content: json(DraftSchema) },
+            ...draftNotFound,
+          },
+        },
+        put: {
+          summary: '(Demo) Cập nhật bản nháp',
+          requestParams: { header: userHeader, path: z.object({ id: DraftIdSchema }) },
+          requestBody: { content: json(DraftInputSchema) },
+          responses: {
+            '200': { description: 'Đã cập nhật.', content: json(DraftSchema) },
+            '400': error('VALIDATION_ERROR'),
+            ...draftNotFound,
+          },
+        },
+        delete: {
+          summary: '(Demo) Xóa bản nháp',
+          requestParams: { header: userHeader, path: z.object({ id: DraftIdSchema }) },
+          responses: { '204': { description: 'Đã xóa.' }, ...draftNotFound },
+        },
+      },
+    },
+  });
+}

@@ -12,12 +12,17 @@ export const LOG_FIELDS = [
   'feature',
   'provider',
   'model',
+  'fallbackFrom',
   'promptVersion',
   'inputTokens',
   'outputTokens',
   'status',
   'errorCode',
   'errorName',
+  'providerStatus',
+  'attempt',
+  'attempts',
+  'delayMs',
   'port',
 ] as const;
 export type LogField = (typeof LOG_FIELDS)[number];

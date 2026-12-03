@@ -1,5 +1,5 @@
 import type { ErrorResponse } from '@cv-assist/cv-schema';
-import type { ErrorRequestHandler, RequestHandler } from 'express';
+import type { ErrorRequestHandler, RequestHandler, Response } from 'express';
 import { ZodError } from 'zod';
 import { AppError } from '../lib/errors.js';
 import type { Logger } from '../lib/logger.js';
@@ -39,11 +39,13 @@ export interface ErrorHandlerOptions {
   logger: Logger;
   /** Chỉ bật ở môi trường dev: in stack của lỗi không lường trước ra stderr. */
   printUnexpectedStack: boolean;
+  /** Chạy trước khi trả lỗi (ví dụ ghi dòng cv_ai_requests, đặt header). Lỗi trong hook bị bỏ qua. */
+  beforeRespond?: (res: Response, appError: AppError, original: unknown) => Promise<void>;
 }
 
 /**
  * Trả lỗi theo định dạng chung. Log chỉ chứa mã lỗi và tên lỗi, KHÔNG chứa message
- * hay object lỗi gốc (có thể mang dữ liệu người dùng).
+ * hay object lỗi gốc (có thể mang dữ liệu người dùng hoặc prompt).
  */
 export function errorHandler(options: ErrorHandlerOptions): ErrorRequestHandler {
   return (error: unknown, req, res, next) => {
@@ -52,7 +54,7 @@ export function errorHandler(options: ErrorHandlerOptions): ErrorRequestHandler 
       return;
     }
     const appError = toAppError(error);
-    if (appError.status >= 500) {
+    if (appError.status >= 500 && appError.code === 'INTERNAL_ERROR') {
       options.logger.error('request_failed', {
         requestId: res.locals.requestId,
         route: req.originalUrl.split('?')[0] ?? '',
@@ -60,12 +62,7 @@ export function errorHandler(options: ErrorHandlerOptions): ErrorRequestHandler 
         errorCode: appError.code,
         errorName: error instanceof Error ? error.name : typeof error,
       });
-      if (
-        options.printUnexpectedStack &&
-        appError.code === 'INTERNAL_ERROR' &&
-        error instanceof Error
-      )
-        console.error(error.stack);
+      if (options.printUnexpectedStack && error instanceof Error) console.error(error.stack);
     }
     const body: ErrorResponse = {
       error: {
@@ -74,6 +71,16 @@ export function errorHandler(options: ErrorHandlerOptions): ErrorRequestHandler 
         ...(appError.details ? { details: appError.details } : {}),
       },
     };
-    res.status(appError.status).json(body);
+    const respond = () => {
+      if (!res.headersSent) res.status(appError.status).json(body);
+    };
+    if (!options.beforeRespond) {
+      respond();
+      return;
+    }
+    options
+      .beforeRespond(res, appError, error)
+      .catch(() => undefined)
+      .finally(respond);
   };
 }

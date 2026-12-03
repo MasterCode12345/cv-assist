@@ -2,7 +2,7 @@ import { ERROR_HTTP_STATUS, ERROR_MESSAGES_VI, type ErrorCode } from '@cv-assist
 
 /** Lỗi có mã, trả về client dạng { error: { code, message, details? } }. */
 export class AppError extends Error {
-  override readonly name = 'AppError';
+  override readonly name: string = 'AppError';
 
   constructor(
     readonly code: ErrorCode,

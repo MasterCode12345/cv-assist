@@ -20,12 +20,35 @@
 ## Tiến độ
 
 - [x] Phase 0: khung monorepo, docker compose, UI tĩnh (xong 2026-11-29)
-- [ ] Phase 1: nền tảng backend (provider, schema, prompts, bảng, rate limit, /skills, /improve-text)
+- [x] Phase 1: nền tảng backend (provider, schema, prompts, bảng, rate limit, /skills, /improve-text) (xong 2026-12-03, chờ commit)
 - [ ] Phase 2: AI hỗ trợ tạo CV (/draft, /summary, /rewrite-bullets và UI gợi ý)
 - [ ] Phase 3: Up CV có sẵn bằng LLM (/parse, fixtures, màn xem lại; lỗi a, b, c)
 - [ ] Phase 4: Kiểm tra CV và ngôn ngữ CV (/review, vi/en; lỗi d, e)
 - [ ] Phase 5: đo lường, eval, tài liệu bàn giao
 - [ ] Phase 6 (sau): so CV với JD
+
+## Việc tồn đọng
+
+| Việc | Sẽ làm ở | Ghi chú |
+|---|---|---|
+| Nền cột phụ ở hai mẫu 2 cột (Hiện đại, Sáng tạo) không kéo hết trang 2 khi CV dài hơn 1 trang | Phase 4 | Làm cùng phần kiểm tra bản in PDF. |
+| Nâng lên ESLint 10 | Khi `eslint-config-next` hỗ trợ | Hiện bị chặn vì `eslint-plugin-react`, `eslint-plugin-import`, `eslint-plugin-jsx-a11y` còn khai báo peer ESLint ≤ 9. Kiểm tra lại đầu mỗi phase. |
+| Thanh công cụ trình soạn bị tràn ở màn rộng khoảng 1000px (nút "Xuất PDF" rớt xuống dòng riêng) | Phase 2 | Gom các nút phụ vào menu hoặc rút gọn nhãn ở khoảng rộng trung bình. |
+| Dãy tab xuống 2–3 dòng | Phase 2 | Đổi thành một hàng cuộn ngang, tab đang chọn luôn nằm trong tầm nhìn. |
+| Nút "Lưu bản nháp" đang tắt | Phase 2 | Backend (`/api/cv-drafts`) đã xong ở Phase 1. Phase 2 làm BFF của Next.js, cookie người dùng demo, rồi bật nút và mở lại bản nháp theo `/tao-cv/soan/[draftId]`. |
+| Mục Ngoại ngữ (IELTS, TOEIC…) | Chờ anh/chị duyệt | Đề xuất ở dưới; chưa làm. |
+
+**Đề xuất cho mục Ngoại ngữ** (chưa làm, chờ anh/chị duyệt):
+
+- **Schema:** thêm trường `languages[]` vào `CvSchema` theo đúng JSON Resume, mỗi phần tử gồm:
+  - `language`: tên ngoại ngữ, ví dụ "Tiếng Anh";
+  - `fluency`: trình độ, dạng enum `basic | intermediate | advanced | fluent | native`;
+  - `certificate`: chứng chỉ kèm điểm, dạng chữ tự do, ví dụ "IELTS 7.0" hoặc "TOEIC 850" (đây là trường mở rộng, không có trong JSON Resume).
+- **Bỏ nhóm kỹ năng `language`:** dữ liệu cũ thuộc nhóm này tự chuyển sang `languages[]` khi đọc bản nháp.
+- **Vị trí trên giao diện:** một khối "Ngoại ngữ" trong **tab Kỹ năng**, không thêm tab mới. Danh sách tab của vnejob vẫn giữ nguyên, và trên CV, ngoại ngữ thường được xem như một loại kỹ năng.
+- **Bản xem trước / PDF:** một mục riêng "NGOẠI NGỮ / LANGUAGES".
+- **Tránh nhập trùng:** IELTS/TOEIC ghi ở `certificate` của ngoại ngữ, không nhập lại ở tab Chứng chỉ (giao diện có gợi ý điều này).
+- **Thời điểm làm:** đầu Phase 2, trước phần chip gợi ý kỹ năng, vì đổi schema thì nên đổi một lần.
 
 ---
 
@@ -82,7 +105,7 @@
 
 Model chỉ khai báo trong `.env.example`, không hardcode trong code. Theo [docs Gemini API](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash) hiện hành:
 
-- `CV_AI_MODEL=gemini-3.8-flash`: bản Flash ổn định mới nhất. Đọc được PDF và ảnh, hỗ trợ structured output, ngữ cảnh 1M token.
+- ~~`CV_AI_MODEL=gemini-3.8-flash`~~ → **đổi thành `gemini-3.5-flash-lite` ngày 2026-12-03** sau khi đo thật với key miễn phí (xem "Đo model" ở Phase 1): các model Flash lớn hơn đều báo 503 hoặc không trả lời. Khi có key trả phí, đo lại bằng `npm run cv-ai:probe` rồi cân nhắc model mạnh hơn.
 - `CV_AI_MODEL_FAST=gemini-3.5-flash-lite`: thuộc [thế hệ trước](https://ai.google.dev/gemini-api/docs/whats-new-gemini-3.6), vẫn được hỗ trợ cho production; rẻ và nhanh.
 - Không chọn [`gemini-4-argon`](https://ai.google.dev/gemini-api/docs/models/gemini-4-argon). Đây là model suy luận cao cấp, thừa sức và đắt so với bài toán CV. Giá khuyến mãi của nó cũng hết hạn ngày 30/11/2026.
 - Nếu đổi provider: Anthropic dùng `claude-sonnet-5-5` và `claude-haiku-5-5`. Với OpenAI thì tra docs tại thời điểm cấu hình.
@@ -259,6 +282,7 @@ Lỗi trả về theo dạng `{ error: { code, message } }`. `message` viết b�
 | 422 | `FILE_UNREADABLE` / `TOO_MANY_PAGES` | Không đọc được file (bị hỏng hoặc có mật khẩu). / CV dài quá 5 trang. |
 | 429 | `RATE_LIMITED` | Bạn đã dùng hết N lượt AI hôm nay. Lượt dùng được làm mới lúc 00:00. Response có thêm `resetAt`. |
 | 502 | `AI_PROVIDER_ERROR` / `AI_OUTPUT_INVALID` | Dịch vụ AI đang gặp sự cố, vui lòng thử lại. |
+| 503 | `AI_BUSY` *(thêm ở Phase 1)* | Dịch vụ AI đang quá tải hoặc đã chạm giới hạn số lượt mỗi phút. Vui lòng thử lại sau ít phút. Có header `Retry-After` và `details.retryAfterSeconds` nếu provider cho biết. |
 | 503 | `AI_DISABLED` | Tính năng AI đang tạm tắt. |
 | 504 | `AI_TIMEOUT` | AI phản hồi quá lâu, vui lòng thử lại. |
 
@@ -269,7 +293,7 @@ Lỗi trả về theo dạng `{ error: { code, message } }`. `message` viết b�
   Không có dòng nào trả về nghĩa là đã hết lượt, trả `429`. Cách này không bị lệch khi nhiều request chạy đồng thời.
 - `day` tính theo múi giờ `Asia/Ho_Chi_Minh`.
 - Lần tra trúng cache không tính lượt.
-- Lỗi do provider hoặc timeout thì hoàn lại lượt.
+- Lỗi do provider thì hoàn lại lượt: `AI_BUSY`, `AI_PROVIDER_ERROR`, `AI_OUTPUT_INVALID`, `AI_TIMEOUT`.
 - Lỗi validate không tính lượt, vì bước validate chạy trước bước giữ lượt.
 - Mặc định mọi tính năng dùng chung một hạn mức `CV_AI_DAILY_LIMIT_PER_USER`, mỗi lần gọi tính 1 lượt (xem câu hỏi Q4).
 - Request bị chặn vẫn ghi vào `cv_ai_requests` với `status = 'rate_limited'` để thống kê.
@@ -278,7 +302,7 @@ Lỗi trả về theo dạng `{ error: { code, message } }`. `message` viết b�
 
 - `key = sha256(JSON chuẩn hóa {feature, industry, specialization, yearsBucket, language, PROMPT_VERSION, model})`.
   - Ngành và chuyên môn được chuẩn hóa trước khi băm: NFC, viết thường, trim, gộp khoảng trắng.
-  - `yearsBucket` chia thành `0`, `1-2`, `3-5`, `6-9`, `10+`.
+  - `yearsBucket` chia thành `none`, `lt1`, `1-2`, `3-5`, `6-10`, `10+`, khớp 6 lựa chọn "Năm kinh nghiệm" trên giao diện. Prompt cũng chỉ dùng nhóm này, nên kết quả cache đúng cho mọi số năm trong cùng nhóm.
   - Thêm `model` vào khóa so với SPEC, để đổi model thì không trả lại kết quả của model cũ.
 - `existingSkills` **không** nằm trong khóa. Kết quả cache được lọc bỏ các kỹ năng người dùng đã có (so khớp không phân biệt hoa thường), nhờ vậy tỉ lệ trúng cache cao hơn.
 - TTL là `CV_AI_CACHE_TTL_DAYS` (mặc định 30 ngày). Bản ghi quá hạn được ghi đè bằng upsert. Mỗi lần trúng cache thì `hit_count + 1`.
@@ -296,14 +320,34 @@ Lỗi trả về theo dạng `{ error: { code, message } }`. `message` viết b�
 
 ### 4.7 Provider và lớp gọi LLM
 
-- `ai/providers.ts`: `getModel(tier: "main" | "fast")` chọn model theo `CV_AI_PROVIDER`, `CV_AI_MODEL` và `CV_AI_MODEL_FAST`. Tùy chọn riêng từng provider cũng đặt ở đây, ví dụ mức "thinking" thấp cho tác vụ nhẹ của Gemini. Cách tổ chức tham khảo Reactive Resume, không chép code.
-- Env được validate bằng Zod khi khởi động. Nếu `CV_AI_ENABLED=true` mà thiếu key hoặc tên model, server dừng ngay kèm thông báo rõ ràng.
-- `ai/run.ts` là lớp bọc chung: `runStructured(template, params, ctx)` và `runStream(...)`. Lớp này lo giữ và hoàn lượt, đo thời gian, timeout, `maxRetries`, đổi lỗi sang mã ở §4.3 và ghi log. Handler của từng tính năng chỉ phải dựng tham số.
-- Timeout:
-  - tác vụ nhẹ (fast): 15 giây;
-  - viết nội dung: 30 giây;
-  - stream: tổng 45 giây;
-  - /parse: 60 giây, `maxRetries: 1`.
+*(Cập nhật theo code thực tế của Phase 1.)*
+
+- `ai/providers.ts`: `createModelRegistry(env).resolve(tier)` chọn model theo `CV_AI_PROVIDER`, `CV_AI_MODEL` và `CV_AI_MODEL_FAST`. API key được truyền thẳng vào provider. Cách tổ chức tham khảo Reactive Resume, không chép code.
+- Env được validate bằng Zod khi khởi động. Nếu `CV_AI_ENABLED=true` mà thiếu key hoặc tên model, server dừng ngay kèm thông báo rõ ràng (không in giá trị key).
+- `ai/gateway.ts` là điểm **duy nhất** gọi model:
+  - gọi bằng `generateText` + `output: Output.object({ schema })`, truyền `instructions` thay cho `system`;
+  - đặt `maxRetries: 0` để dùng lớp retry riêng;
+  - trả về `usage` lấy từ `totalUsage`. Token ra gồm cả token suy nghĩ, vì phần này cũng bị tính phí.
+- Việc giữ và hoàn lượt nằm ở handler; việc ghi đúng một dòng `cv_ai_requests` nằm ở `features/ai-request.ts`.
+- **Retry (`ai/retry.ts`):**
+  - áp dụng khi provider trả 429 hoặc 503/529 (quá tải), hoặc 500/502/504 (lỗi tạm thời);
+  - thử lại tối đa **2 lần**, backoff 1 giây rồi 2 giây, cộng một khoảng ngẫu nhiên nhỏ;
+  - nếu provider gửi thời gian chờ (header `retry-after`, hoặc `retryDelay` trong body lỗi của Gemini) thì chờ theo thời gian đó;
+  - nếu thời gian chờ đề xuất dài hơn 8 giây thì báo lỗi ngay, không giữ người dùng chờ;
+  - vẫn lỗi sau các lần thử thì trả `AI_BUSY` (với 429/503/529) hoặc `AI_PROVIDER_ERROR`, và ghi `error_code` vào `cv_ai_requests`.
+- **Mức suy nghĩ (`ai/thinking.ts`):** `/skills` và `/improve-text` dùng mức thấp nhất mà model cho phép. Bảng lấy từ `@ai-sdk/google` 4.0.128:
+  - `gemini-3.5-flash-lite` → `thinkingLevel: minimal`;
+  - `gemini-3.8-flash` → `low` (model này không có mức `minimal`);
+  - Gemini 2.5 → `thinkingBudget` tối thiểu;
+  - Anthropic không cần đặt gì; OpenAI chưa cấu hình.
+- **Model theo action của `/improve-text`:**
+  - `fix` và `shorten` dùng model fast;
+  - `professional` và `translate` dùng model main, vì cần chất lượng câu chữ cao hơn.
+- **Timeout** (tổng thời gian, tính cả các lần thử lại):
+  - đặt trong `ai/timeouts.ts` theo từng loại tác vụ, theo số đo ngày 2026-12-03;
+  - tác vụ model fast (skills, fix, shorten): 15 giây;
+  - tác vụ model main (professional, translate): 20 giây, rồi tự chuyển sang model fast thêm 15 giây;
+  - /parse (Phase 3): 60 giây.
 
 ### 4.8 Prompts (`apps/api/src/prompts/`)
 
@@ -470,7 +514,7 @@ DATABASE_URL_TEST=postgres://cv_assist:cv_assist@localhost:5433/cv_assist_test
 CV_AI_SERVICE_API_KEY=            # khóa dịch vụ; client gửi qua header x-api-key
 CV_AI_ENABLED=true                # feature flag cho toàn module /api/cv-ai
 CV_AI_PROVIDER=google             # google | openai | anthropic
-CV_AI_MODEL=gemini-3.8-flash      # bóc tách và viết nội dung
+CV_AI_MODEL=gemini-3.5-flash-lite # bóc tách và viết nội dung (xem "Đo model", Phase 1)
 CV_AI_MODEL_FAST=gemini-3.5-flash-lite   # gợi ý kỹ năng, sửa chính tả
 GOOGLE_GENERATIVE_AI_API_KEY=     # key của Google Cloud project có bật thanh toán (Q2)
                                   # nhớ đặt ngân sách và cảnh báo chi phí trong Google Cloud Billing
@@ -615,24 +659,73 @@ Cổng kiểm tra cuối mỗi phase: `npm run db:up && npm run check` phải qu
 
 ### Phase 1: nền tảng backend
 
-- [ ] Các bảng `cv_ai_requests`, `cv_ai_cache`, `cv_ai_feedback`, `cv_ai_usage_daily`, `cv_drafts`, cùng migration đầu tiên.
-- [ ] `ai/providers.ts`, `ai/run.ts`, logger theo danh sách trường cho phép, bảng mã lỗi, middleware `aiEnabled`.
-- [ ] `services/rate-limit.ts`, `services/cache.ts`, `services/request-log.ts`.
-- [ ] `prompts/`: `version.ts`, `shared/*`, `skills.prompt.ts`, `improve-text.prompt.ts`, `prompts.lock.json`, `CHANGELOG.md`.
-- [ ] Endpoint `/skills` (có cache), `/improve-text` (4 action), `/feedback`, và CRUD `/api/cv-drafts`.
-- [ ] OpenAPI (`/api/cv-ai/openapi.json` và `openapi:generate`); script `cv-ai:check`.
-- [ ] Web: BFF `app/api/[...path]`, cookie người dùng demo; "Lưu bản nháp" và mở lại bản nháp chạy được (route `/tao-cv/soan/[draftId]`).
-- [ ] Bắt đầu `INTEGRATION.md` (xác thực, định dạng lỗi, hạn mức).
+- [x] Các bảng `cv_ai_requests`, `cv_ai_cache`, `cv_ai_feedback`, `cv_ai_usage_daily`, `cv_drafts`, cùng migration `drizzle/0000_init.sql`.
+- [x] Lớp AI: `ai/providers.ts`, `ai/gateway.ts`, `ai/retry.ts`, `ai/thinking.ts`, `ai/errors.ts`. Logger theo danh sách trường cho phép, mã lỗi `AI_BUSY`, chặn khi AI tắt.
+- [x] Dịch vụ: `services/quota.ts`, `services/cache-key.ts`, `services/pg-stores.ts`, và `features/ai-request.ts` (mỗi request đúng một dòng log).
+- [x] `prompts/`: `version.ts`, `shared/*`, `skills.prompt.ts`, `improve-text.prompt.ts`, `prompts.lock.json`, `CHANGELOG.md`.
+- [x] Endpoint `/skills` (có cache), `/improve-text` (4 action), `/feedback`, và CRUD `/api/cv-drafts`.
+- [x] OpenAPI (`GET /api/cv-ai/openapi.json` và `docs/cv-assist/openapi.json`). Các script: `openapi:generate`, `prompts:lock`, `cv-ai:check`, `smoke:cv-ai`.
+- [x] Favicon cho `apps/web`: `favicon.ico`, `icon.svg`, `apple-icon.png`.
+- [x] Cập nhật `INTEGRATION.md`: endpoint, header, hạn mức, mã lỗi.
+- **Chuyển sang Phase 2** (Phase 1 chỉ làm backend):
+  - BFF `app/api/[...path]` và cookie người dùng demo;
+  - bật "Lưu bản nháp" và mở lại bản nháp;
+  - **UI menu "Cải thiện"** (sửa lỗi, chuyên nghiệp hơn, ngắn gọn hơn, dịch) cùng các UI gợi ý khác.
 - **Test:**
   - tạo cache key (khóa ổn định, chuẩn hóa ngành, chia nhóm năm, lọc kỹ năng đã có);
   - rate limit: unit test với store giả, và test tích hợp trên Postgres thật gồm 20 request đồng thời không vượt hạn mức, mốc ngày theo giờ Việt Nam, hoàn lượt khi provider lỗi;
   - `/skills` và `/improve-text` với `MockLanguageModelV4`: đúng schema, giới hạn input, 429, 503 khi tắt cờ, timeout ra 504;
   - log không chứa nội dung input;
   - test khóa prompt.
-- **Tự kiểm tra:** dùng `curl` gọi `/api/cv-ai/skills` hai lần; lần thứ hai trả `cached: true` và không trừ lượt. Đặt `CV_AI_DAILY_LIMIT_PER_USER=2` để thấy 429. Chạy `npm run cv-ai:check` (cần key thật).
+- **Tự kiểm tra:** dùng `curl` gọi `/api/cv-ai/skills` hai lần; lần thứ hai trả `cached: true` và không trừ lượt. Đặt `CV_AI_DAILY_LIMIT_PER_USER=2` để thấy 429. Chạy `npm run cv-ai:check` và `npm run smoke:cv-ai` (cần key thật; chỉ dùng dữ liệu giả).
+- **Những điểm thực tế khác so với kế hoạch:**
+  - **Retry:** tự viết thay cho `maxRetries` của AI SDK. Lý do: AI SDK không đọc thời gian chờ provider đề xuất, và tự viết thì test được mà không phải chờ thật.
+  - **`/feedback` nhận thêm trường `item`.** API kiểm tra `requestId` có thuộc đúng `x-user-id` không; nếu không thì trả 404.
+  - **`/api/cv-drafts` giới hạn body 1 MB** (vì có ảnh đại diện dạng data URL) và tối đa 20 bản nháp mỗi người dùng.
+  - **Server không khởi động khi `CV_AI_ENABLED=true` mà thiếu key.** Lúc chưa có key, đặt `CV_AI_ENABLED=false` để chạy api; khi đó các endpoint AI trả 503 `AI_DISABLED`.
+- **Bổ sung trước khi commit (2026-12-03), sau smoke test đầu tiên với Gemini thật:**
+  - **Tự chuyển model** (`ai/fallback.ts`, nằm trong gateway nên mọi endpoint, kể cả Phase 2, đều dùng):
+    - khi model main vẫn quá tải (503/429/529) sau các lần thử lại, hoặc hết thời gian chờ, gateway gọi lại MỘT lần bằng model fast, không retry;
+    - `cv_ai_requests` ghi model thực sự đã dùng và cột mới `fallback_from` (migration `0001`);
+    - response trả `model` và `fallbackFrom`, kèm header `x-cv-ai-model` và `x-cv-ai-model-fallback-from`;
+    - vẫn chỉ trừ một lượt; nếu cả hai model đều lỗi thì hoàn lượt;
+    - lỗi 400 hay output sai schema thì không chuyển.
+  - **Thời gian chờ theo loại tác vụ** (`ai/timeouts.ts`) đặt theo số đo bên dưới.
+  - **Prompt `/skills`** (`PROMPT_VERSION` 2026-12-03.1): dùng đúng tên công cụ và hệ thống mà tin tuyển dụng ở Việt Nam ghi (HTKK, eTax, MISA…), không thêm từ chỉ cấp độ. Code lọc gợi ý gần trùng với kỹ năng đã có (`skillCore`: "Excel nâng cao" ≈ "Excel"), nhưng giữ kỹ năng chuyên sâu hơn như "Excel VBA".
+  - **Prompt `/improve-text`:** đầu vào là đoạn văn thì trả về đoạn văn, không đổi thành gạch đầu dòng.
+  - **Script mới `cv-ai:probe`** đo nhiều model, mỗi model một lần, không retry. `cv-ai:check` có thêm `--tier`.
+
+#### Đo model (2026-12-03, key Gemini miễn phí, dữ liệu giả)
+
+3 vòng cách nhau khoảng 1 phút. Mỗi vòng gồm `cv-ai:check --tier=main` (retry như chạy thật) và một lần gọi cho mỗi model với prompt `professional` (không retry, timeout 90 giây). Vòng 2 bị loại: cả 5 model đều lỗi trong 1–16 ms mà không có HTTP status, tức request chưa tới Google (lỗi mạng tại máy).
+
+| Model | Thinking | Vòng 1 | Vòng 3 | Thành công |
+|---|---|---|---|---|
+| gemini-3.8-flash | low | không trả lời trong 90 giây | 503 sau 5,8 giây | 0/2 |
+| gemini-3.7-flash | low | 503 sau 2,5 giây | 503 sau 7,8 giây | 0/2 |
+| gemini-3.6-flash | minimal | 503 sau 40,2 giây | 503 sau 6,7 giây | 0/2 |
+| gemini-3.5-flash | minimal | 503 sau 1,2 giây | 503 sau 1,1 giây | 0/2 |
+| gemini-3.5-flash-lite | minimal | OK 0,76 giây | OK 0,82 giây | 2/2 |
+
+- **`cv-ai:check --tier=main` (gemini-3.8-flash):** vòng 1 hết 30 giây chờ; vòng 3 bị 503 cả 3 lần (tổng 29,5 giây).
+- **Smoke của anh/chị trước đó:** hai request `professional` và `translate` dừng ở đúng 45 giây, tức chạm timeout cũ của model main.
+- **Kết luận:**
+  - lỗi nằm ở phía capacity của gói miễn phí cho các model Flash lớn: model bị treo hoặc trả 503, không phải do timeout của ta ngắn hay do mức thinking (đã thử chờ tới 90 giây);
+  - `gemini-3.5-flash-lite` là model duy nhất ổn định: 0,7–1,5 giây trên mọi tác vụ đã đo.
+- **Smoke sau khi sửa** (`.env` vẫn để main = gemini-3.8-flash): 6/6 bước thành công.
+  - `professional` và `translate` tự chuyển sang gemini-3.5-flash-lite, mỗi bước khoảng 21 giây (20 giây chờ model main rồi chuyển);
+  - các bước khác dưới 1,4 giây;
+  - 6 request ghi đúng 6 dòng log.
+- **Còn mở (chờ anh/chị quyết):**
+  - khi dịch, placeholder vẫn để nguyên tiếng Việt, ví dụ `[số năm]` trong câu tiếng Anh;
+  - `/skills` có thể gợi ý lại chính tên chuyên môn, ví dụ "Kế toán tổng hợp".
 
 ### Phase 2: AI hỗ trợ tạo CV
 
+- [ ] (Nếu được duyệt) Trường `languages[]` cho mục Ngoại ngữ, theo đề xuất ở "Việc tồn đọng".
+- [ ] Phần chuyển từ Phase 1: BFF `app/api/[...path]` (gắn `x-api-key` và `x-user-id`, chuyển tiếp stream và multipart), cookie người dùng demo, bật "Lưu bản nháp" và mở lại bản nháp qua `/tao-cv/soan/[draftId]`.
+- [ ] UI menu "Cải thiện" (sửa lỗi, chuyên nghiệp hơn, ngắn gọn hơn, dịch) gọi `/improve-text` cho mọi ô văn bản dài.
+- [ ] Sửa thanh công cụ bị tràn ở khoảng 1000px; đổi dãy tab thành một hàng cuộn ngang.
 - [ ] Prompt và endpoint `/draft`, `/summary` (stream), `/rewrite-bullets` (không bịa số, dùng placeholder `[X%]`, `[số khách hàng]`).
 - [ ] Toàn bộ component ở §5.3 trừ phần parse và review. Gắn `AiSuggestButton` vào mục tiêu nghề nghiệp, mô tả kinh nghiệm và mô tả dự án. Gắn `ImproveMenu` vào mọi ô văn bản dài. Gắn chip kỹ năng vào tab Kỹ năng.
 - [ ] Luồng "Tiếp tục với AI": tạo bản nháp, mở trình soạn, hiện `DraftSuggestionsStep`.
@@ -704,6 +797,7 @@ Cổng kiểm tra cuối mỗi phase: `npm run db:up && npm run check` phải qu
 |---|---|
 | **Gemini API bản miễn phí có thể dùng nội dung gửi lên để cải thiện sản phẩm.** Với CV có thông tin cá nhân, đây là rủi ro pháp lý. | Chỉ dùng key thuộc project có bật thanh toán, hoặc dùng Vertex AI. Cần anh/chị và bộ phận pháp lý xác nhận (Q2). |
 | Structured output của mỗi provider chỉ hỗ trợ một phần JSON Schema, nên cùng một schema có thể chạy với Gemini nhưng lỗi với provider khác. | Schema đầu ra của LLM giữ ở mức đơn giản (§3.0), mọi kết quả được validate lại bằng code, `eval:cv-ai` chạy trên model thật, `cv-ai:check` chạy cho mỗi provider. |
+| Key Gemini bản miễn phí có giới hạn số lượt mỗi phút rất thấp, nên dễ gặp 429. | Retry tối đa 2 lần rồi trả `AI_BUSY` kèm câu tiếng Việt; cache `/skills`; smoke test chỉ gọi khoảng 5 lần. Với key miễn phí thì chỉ dùng CV giả (quyết định Q2). |
 | Model bịa dữ liệu khi bóc tách. | Kiểm tra chéo với lớp chữ gốc, đánh dấu trường chưa chắc, người dùng xác nhận ở màn xem lại, eval đo theo từng trường. |
 | Nội dung CV chứa câu lệnh chèn vào (prompt injection). | Bọc dữ liệu trong thẻ, quy tắc ở `instructions`, ép đầu ra theo schema, không cấp tool cho model; có fixture `vi-chen-lenh` để kiểm tra. |
 | Lộ dữ liệu qua log, nhất là object lỗi của AI SDK vốn chứa cả prompt. | Logger chỉ nhận trường trong danh sách cho phép, không log object lỗi thô, có test kiểm tra log. |

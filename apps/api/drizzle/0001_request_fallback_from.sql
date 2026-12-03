@@ -1,0 +1,1 @@
+ALTER TABLE "cv_ai_requests" ADD COLUMN "fallback_from" text;

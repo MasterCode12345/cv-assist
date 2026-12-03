@@ -10,22 +10,63 @@ export function loadRootEnvFile(path: string = ROOT_ENV_PATH): void {
   if (existsSync(path)) process.loadEnvFile(path);
 }
 
+export const AI_PROVIDERS = ['google', 'openai', 'anthropic'] as const;
+export type AiProviderName = (typeof AI_PROVIDERS)[number];
+
+/** Tên biến môi trường chứa API key của từng provider (đúng tên mà AI SDK dùng). */
+export const PROVIDER_KEY_ENV: Record<AiProviderName, ProviderKeyEnvName> = {
+  google: 'GOOGLE_GENERATIVE_AI_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  anthropic: 'ANTHROPIC_API_KEY',
+};
+type ProviderKeyEnvName = 'GOOGLE_GENERATIVE_AI_API_KEY' | 'OPENAI_API_KEY' | 'ANTHROPIC_API_KEY';
+
 const booleanString = z.enum(['true', 'false']).transform((value) => value === 'true');
 
-export const EnvSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, error: 'Phải là URL postgres://…' }),
-  CV_AI_SERVICE_API_KEY: z
-    .string()
-    .min(24, 'Phải dài ít nhất 24 ký tự (tạo nhanh: openssl rand -hex 32)'),
-  CV_AI_ENABLED: booleanString.default(false),
-});
+export const EnvSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, error: 'Phải là URL postgres://…' }),
+    CV_AI_SERVICE_API_KEY: z
+      .string()
+      .min(24, 'Phải dài ít nhất 24 ký tự (tạo nhanh: openssl rand -hex 32)'),
+    CV_AI_ENABLED: booleanString.default(false),
+    CV_AI_PROVIDER: z.enum(AI_PROVIDERS).default('google'),
+    CV_AI_MODEL: z.string().min(1).max(100).optional(),
+    CV_AI_MODEL_FAST: z.string().min(1).max(100).optional(),
+    GOOGLE_GENERATIVE_AI_API_KEY: z.string().min(1).optional(),
+    OPENAI_API_KEY: z.string().min(1).optional(),
+    ANTHROPIC_API_KEY: z.string().min(1).optional(),
+    CV_AI_DAILY_LIMIT_PER_USER: z.coerce.number().int().min(0).max(10_000).default(30),
+    CV_AI_CACHE_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+    CV_AI_PARSE_MAX_PAGES: z.coerce.number().int().min(1).max(50).default(5),
+  })
+  .superRefine((env, ctx) => {
+    if (!env.CV_AI_ENABLED) return;
+    for (const name of ['CV_AI_MODEL', 'CV_AI_MODEL_FAST'] as const) {
+      if (!env[name]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [name],
+          message: 'Bắt buộc khi CV_AI_ENABLED=true (tra tên model trong docs của provider).',
+        });
+      }
+    }
+    const keyName = PROVIDER_KEY_ENV[env.CV_AI_PROVIDER];
+    if (!env[keyName]) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [keyName],
+        message: `Bắt buộc khi CV_AI_ENABLED=true và CV_AI_PROVIDER=${env.CV_AI_PROVIDER}. Điền key vào .env hoặc đặt CV_AI_ENABLED=false.`,
+      });
+    }
+  });
 export type Env = z.output<typeof EnvSchema>;
 
 /**
  * Đọc và kiểm tra biến môi trường. Sai thì dừng ngay với thông báo rõ ràng,
- * không in giá trị của biến (có thể là khóa bí mật).
+ * KHÔNG in giá trị của biến (có thể là khóa bí mật).
  */
 export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
   // `KEY=` trong .env cho ra chuỗi rỗng: coi như chưa đặt để dùng giá trị mặc định
@@ -38,4 +79,9 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new Error(`Cấu hình môi trường không hợp lệ:\n${lines.join('\n')}`);
   }
   return result.data;
+}
+
+/** API key của provider đang chọn (chỉ dùng để khởi tạo provider; không bao giờ log). */
+export function providerApiKey(env: Env): string | undefined {
+  return env[PROVIDER_KEY_ENV[env.CV_AI_PROVIDER]];
 }

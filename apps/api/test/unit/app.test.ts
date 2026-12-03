@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   TEST_API_KEY,
   authHeaders,
+  createAiTestContext,
   createMemoryLogger,
   createTestApp,
   withServer,
@@ -76,9 +77,7 @@ describe('/health', () => {
 
 describe('/api/cv-ai/status', () => {
   it.each([true, false])('trả aiEnabled = %s theo feature flag', async (enabled) => {
-    const app = createTestApp({
-      env: { NODE_ENV: 'test', CV_AI_SERVICE_API_KEY: TEST_API_KEY, CV_AI_ENABLED: enabled },
-    });
+    const { app } = createAiTestContext({ aiEnabled: enabled });
     await withServer(app, async (baseUrl) => {
       const res = await fetch(`${baseUrl}/api/cv-ai/status`, { headers: authHeaders() });
       expect(res.status).toBe(200);
@@ -97,8 +96,9 @@ describe('lỗi chung', () => {
   });
 
   it('JSON sai cú pháp → 400', async () => {
-    await withServer(createTestApp(), async (baseUrl) => {
-      const res = await fetch(`${baseUrl}/api/cv-ai/status`, {
+    const { app } = createAiTestContext();
+    await withServer(app, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/cv-ai/improve-text`, {
         method: 'POST',
         headers: authHeaders({ 'content-type': 'application/json' }),
         body: '{"a":',
@@ -109,8 +109,9 @@ describe('lỗi chung', () => {
   });
 
   it('body quá 256 KB → 413 INPUT_TOO_LONG', async () => {
-    await withServer(createTestApp(), async (baseUrl) => {
-      const res = await fetch(`${baseUrl}/api/cv-ai/status`, {
+    const { app } = createAiTestContext();
+    await withServer(app, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/api/cv-ai/improve-text`, {
         method: 'POST',
         headers: authHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify({ text: 'a'.repeat(300 * 1024) }),

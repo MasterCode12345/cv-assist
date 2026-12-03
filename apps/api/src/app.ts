@@ -1,22 +1,48 @@
-import type { AiStatusResponse, HealthResponse } from '@cv-assist/cv-schema';
+import type { HealthResponse } from '@cv-assist/cv-schema';
 import express, { type Express } from 'express';
+import { AiFailure } from './ai/errors.js';
+import type { AiGateway } from './ai/gateway.js';
 import type { Env } from './config/env.js';
+import { recordAiRequest } from './features/ai-request.js';
+import { createCvAiRouter } from './features/cv-ai-router.js';
+import type { FeatureDeps } from './features/deps.js';
+import { createDraftsRouter } from './features/drafts.js';
 import type { Logger } from './lib/logger.js';
 import { requireApiKey, requireUserId } from './middleware/auth.js';
 import { errorHandler, notFound } from './middleware/error-handler.js';
 import { httpLogger, requestId } from './middleware/request-context.js';
+import { createQuotaService, setQuotaHeaders } from './services/quota.js';
+import type { Stores } from './services/stores.js';
 
 export interface AppDeps {
-  env: Pick<Env, 'NODE_ENV' | 'CV_AI_SERVICE_API_KEY' | 'CV_AI_ENABLED'>;
+  env: Pick<
+    Env,
+    'NODE_ENV' | 'CV_AI_SERVICE_API_KEY' | 'CV_AI_DAILY_LIMIT_PER_USER' | 'CV_AI_CACHE_TTL_DAYS'
+  >;
   logger: Logger;
   /** Kiểm tra kết nối database cho /health. */
   checkDb: () => Promise<boolean>;
+  stores: Stores;
+  /** null khi CV_AI_ENABLED=false. */
+  ai: AiGateway | null;
+  /** Đồng hồ (test có thể thay để kiểm tra mốc nửa đêm giờ Việt Nam). */
+  now?: () => Date;
 }
 
-/** Giới hạn body JSON cho mọi endpoint (upload file dùng giới hạn riêng ở Phase 3). */
-export const JSON_BODY_LIMIT = '256kb';
-
 export function createApp(deps: AppDeps): Express {
+  const limit = deps.env.CV_AI_DAILY_LIMIT_PER_USER;
+  const featureDeps: FeatureDeps = {
+    stores: deps.stores,
+    logger: deps.logger,
+    ai: deps.ai,
+    quota: createQuotaService(deps.stores.quota, {
+      limit,
+      ...(deps.now ? { now: deps.now } : {}),
+    }),
+    quotaLimit: limit,
+    cacheTtlDays: deps.env.CV_AI_CACHE_TTL_DAYS,
+  };
+
   const app = express();
   app.disable('x-powered-by');
 
@@ -33,19 +59,39 @@ export function createApp(deps: AppDeps): Express {
 
   const api = express.Router();
   api.use(requireUserId);
-  api.use(express.json({ limit: JSON_BODY_LIMIT }));
-
-  api.get('/cv-ai/status', (_req, res) => {
-    const body: AiStatusResponse = { aiEnabled: deps.env.CV_AI_ENABLED };
-    res.json(body);
-  });
-
+  api.use('/cv-ai', createCvAiRouter(featureDeps));
+  api.use('/cv-drafts', createDraftsRouter(featureDeps));
   app.use('/api', api);
+
   app.use(notFound);
   app.use(
     errorHandler({
       logger: deps.logger,
       printUnexpectedStack: deps.env.NODE_ENV === 'development',
+      async beforeRespond(res, appError, original) {
+        if (appError.code === 'RATE_LIMITED') setQuotaHeaders(res, limit, 0);
+        const retryAfter = appError.details?.retryAfterSeconds;
+        if (appError.code === 'AI_BUSY' && typeof retryAfter === 'number') {
+          res.setHeader('Retry-After', String(retryAfter));
+        }
+        if (res.locals.aiRequest) {
+          await recordAiRequest(res, featureDeps, {
+            status: appError.code === 'RATE_LIMITED' ? 'rate_limited' : 'error',
+            errorCode: appError.code,
+            ...(original instanceof AiFailure
+              ? {
+                  attempts: original.meta.attempts,
+                  errorName: original.meta.errorName,
+                  ...(original.meta.model ? { model: original.meta.model } : {}),
+                  fallbackFrom: original.meta.fallbackFrom ?? null,
+                  ...(original.meta.providerStatus !== undefined
+                    ? { providerStatus: original.meta.providerStatus }
+                    : {}),
+                }
+              : {}),
+          });
+        }
+      },
     }),
   );
   return app;

@@ -1,0 +1,2441 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "cv-assist API",
+    "version": "0.1.0",
+    "description": "Service AI cho trình tạo CV. Mọi request phải có header x-api-key; các route /api/* cần thêm x-user-id. Lỗi luôn có dạng { error: { code, message } } với message tiếng Việt. Chỉ test bằng CV giả khi chưa dùng API key trả phí."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:4000",
+      "description": "Máy dev"
+    }
+  ],
+  "security": [
+    {
+      "apiKey": []
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Kiểm tra service và database",
+        "responses": {
+          "200": {
+            "description": "Service và database đều ổn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database lỗi.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cv-ai/status": {
+      "get": {
+        "summary": "Module AI có đang bật không",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-user-id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+            },
+            "required": true,
+            "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trạng thái module AI.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cv-ai/skills": {
+      "post": {
+        "summary": "Gợi ý kỹ năng theo ngành, chuyên môn, số năm kinh nghiệm",
+        "description": "Kết quả được cache theo ngành + chuyên môn + nhóm số năm + ngôn ngữ + phiên bản prompt + model. Trúng cache (cached = true) không tính lượt. Kỹ năng đã có (existingSkills) bị loại khỏi kết quả.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-user-id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+            },
+            "required": true,
+            "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Gợi ý kỹ năng theo 3 nhóm.",
+            "headers": {
+              "x-cv-ai-request-id": {
+                "required": true,
+                "description": "Id của request AI (dùng cho /feedback).",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "description": "Id của request AI (dùng cho /feedback)."
+                }
+              },
+              "x-cv-ai-quota-limit": {
+                "required": true,
+                "description": "Số lượt AI mỗi ngày.",
+                "schema": {
+                  "type": "string",
+                  "description": "Số lượt AI mỗi ngày."
+                }
+              },
+              "x-cv-ai-quota-remaining": {
+                "required": true,
+                "description": "Số lượt còn lại hôm nay.",
+                "schema": {
+                  "type": "string",
+                  "description": "Số lượt còn lại hôm nay."
+                }
+              },
+              "x-cv-ai-model": {
+                "required": true,
+                "description": "Model thực sự đã tạo ra kết quả.",
+                "schema": {
+                  "type": "string",
+                  "description": "Model thực sự đã tạo ra kết quả."
+                }
+              },
+              "x-cv-ai-model-fallback-from": {
+                "description": "Chỉ có khi đã tự chuyển model: model ban đầu bị quá tải/hết giờ.",
+                "schema": {
+                  "description": "Chỉ có khi đã tự chuyển model: model ban đầu bị quá tải/hết giờ.",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR: dữ liệu không hợp lệ (details.issues).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED: thiếu hoặc sai x-api-key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "INPUT_TOO_LONG: body quá lớn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: hết lượt trong ngày (details: limit, remaining, resetAt).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "AI_PROVIDER_ERROR hoặc AI_OUTPUT_INVALID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AI_BUSY: provider quá tải hoặc chạm giới hạn mỗi phút (đã thử lại 2 lần; tác vụ dùng model main đã tự chuyển sang model fast mà vẫn lỗi; có header Retry-After nếu biết) · AI_DISABLED: module AI đang tắt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "AI_TIMEOUT: model phản hồi quá lâu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cv-ai/improve-text": {
+      "post": {
+        "summary": "Cải thiện đoạn văn: sửa lỗi, chuyên nghiệp hơn, ngắn gọn hơn, dịch",
+        "description": "fix và shorten dùng model fast; professional và translate dùng model main, và tự chuyển sang model fast (một lần) nếu model main quá tải hoặc hết giờ. Response cho biết model đã dùng (model, fallbackFrom). Mỗi request chỉ trừ một lượt.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-user-id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+            },
+            "required": true,
+            "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImproveTextRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Đoạn văn đã cải thiện (chỉ là đề xuất; giao diện không tự ghi đè).",
+            "headers": {
+              "x-cv-ai-request-id": {
+                "required": true,
+                "description": "Id của request AI (dùng cho /feedback).",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                  "description": "Id của request AI (dùng cho /feedback)."
+                }
+              },
+              "x-cv-ai-quota-limit": {
+                "required": true,
+                "description": "Số lượt AI mỗi ngày.",
+                "schema": {
+                  "type": "string",
+                  "description": "Số lượt AI mỗi ngày."
+                }
+              },
+              "x-cv-ai-quota-remaining": {
+                "required": true,
+                "description": "Số lượt còn lại hôm nay.",
+                "schema": {
+                  "type": "string",
+                  "description": "Số lượt còn lại hôm nay."
+                }
+              },
+              "x-cv-ai-model": {
+                "required": true,
+                "description": "Model thực sự đã tạo ra kết quả.",
+                "schema": {
+                  "type": "string",
+                  "description": "Model thực sự đã tạo ra kết quả."
+                }
+              },
+              "x-cv-ai-model-fallback-from": {
+                "description": "Chỉ có khi đã tự chuyển model: model ban đầu bị quá tải/hết giờ.",
+                "schema": {
+                  "description": "Chỉ có khi đã tự chuyển model: model ban đầu bị quá tải/hết giờ.",
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImproveTextResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR: dữ liệu không hợp lệ (details.issues).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED: thiếu hoặc sai x-api-key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "INPUT_TOO_LONG: body quá lớn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: hết lượt trong ngày (details: limit, remaining, resetAt).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "AI_PROVIDER_ERROR hoặc AI_OUTPUT_INVALID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AI_BUSY: provider quá tải hoặc chạm giới hạn mỗi phút (đã thử lại 2 lần; tác vụ dùng model main đã tự chuyển sang model fast mà vẫn lỗi; có header Retry-After nếu biết) · AI_DISABLED: module AI đang tắt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "AI_TIMEOUT: model phản hồi quá lâu.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cv-ai/feedback": {
+      "post": {
+        "summary": "Ghi nhận người dùng bấm Dùng hay Bỏ một gợi ý",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-user-id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+            },
+            "required": true,
+            "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Đã ghi nhận."
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: requestId không tồn tại hoặc không thuộc người dùng này.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AI_DISABLED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cv-ai/openapi.json": {
+      "get": {
+        "summary": "Tài liệu OpenAPI này",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-user-id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+            },
+            "required": true,
+            "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tài liệu OpenAPI 3.1."
+          }
+        }
+      }
+    },
+    "/api/cv-drafts": {
+      "get": {
+        "summary": "(Demo) Danh sách bản nháp của người dùng",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-user-id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+            },
+            "required": true,
+            "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Danh sách bản nháp.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "(Demo) Tạo bản nháp",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-user-id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+            },
+            "required": true,
+            "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Đã tạo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR (kể cả khi vượt số bản nháp tối đa).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UNAUTHORIZED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "INPUT_TOO_LONG",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cv-drafts/{id}": {
+      "get": {
+        "summary": "(Demo) Lấy một bản nháp",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-user-id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+            },
+            "required": true,
+            "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bản nháp.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: không có bản nháp này (hoặc của người khác).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "(Demo) Cập nhật bản nháp",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-user-id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+            },
+            "required": true,
+            "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Đã cập nhật.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NOT_FOUND: không có bản nháp này (hoặc của người khác).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "(Demo) Xóa bản nháp",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-user-id",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_.:-]+$",
+              "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+            },
+            "required": true,
+            "description": "Id người dùng phía bên gọi (không gửi email/SĐT vào đây)."
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Đã xóa."
+          },
+          "404": {
+            "description": "NOT_FOUND: không có bản nháp này (hoặc của người khác).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SkillsRequest": {
+        "type": "object",
+        "properties": {
+          "industry": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Ngành nghề",
+            "example": "Kế toán – Kiểm toán"
+          },
+          "specialization": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Chuyên môn",
+            "example": "Kế toán tổng hợp"
+          },
+          "yearsOfExperience": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "multipleOf": 0.5,
+            "description": "Số năm kinh nghiệm",
+            "example": 3
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ],
+            "description": "Ngôn ngữ CV (ngôn ngữ của gợi ý)"
+          },
+          "existingSkills": {
+            "default": [],
+            "description": "Kỹ năng đã có trong CV; sẽ bị loại khỏi gợi ý.",
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            }
+          }
+        },
+        "required": [
+          "industry",
+          "specialization",
+          "yearsOfExperience",
+          "language"
+        ]
+      },
+      "ImproveTextRequest": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 3000,
+            "description": "Đoạn văn cần cải thiện (tối đa 3000 ký tự)."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "fix",
+              "professional",
+              "shorten",
+              "translate"
+            ]
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ],
+            "description": "Ngôn ngữ CV (ngôn ngữ đầu ra). Với action \"translate\" đây là ngôn ngữ đích. Với \"fix\" văn bản giữ nguyên ngôn ngữ gốc."
+          }
+        },
+        "required": [
+          "text",
+          "action",
+          "language"
+        ]
+      },
+      "FeedbackRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Id của request AI."
+          },
+          "accepted": {
+            "type": "boolean"
+          },
+          "item": {
+            "description": "Gợi ý cụ thể trong một response có nhiều gợi ý, ví dụ \"summaries.1\" hoặc \"skills.professional.3\".",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          }
+        },
+        "required": [
+          "requestId",
+          "accepted"
+        ]
+      },
+      "DraftInput": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "default": "",
+            "type": "string",
+            "maxLength": 100
+          },
+          "cv": {
+            "type": "object",
+            "properties": {
+              "schemaVersion": {
+                "default": 1,
+                "type": "number",
+                "const": 1
+              },
+              "language": {
+                "default": "vi",
+                "type": "string",
+                "enum": [
+                  "vi",
+                  "en"
+                ]
+              },
+              "template": {
+                "default": "modern",
+                "type": "string",
+                "enum": [
+                  "modern",
+                  "professional",
+                  "creative",
+                  "ats"
+                ]
+              },
+              "target": {
+                "default": {},
+                "type": "object",
+                "properties": {
+                  "industry": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "specialization": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "yearsOfExperience": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 50,
+                        "multipleOf": 0.5
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              "basics": {
+                "default": {},
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "label": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "dateOfBirth": {
+                    "default": "",
+                    "type": "string",
+                    "pattern": "^(?:\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01]))?$"
+                  },
+                  "gender": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "male",
+                          "female",
+                          "other"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "email": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 254
+                  },
+                  "phone": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 30
+                  },
+                  "location": {
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "address": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "city": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "countryCode": {
+                        "default": "VN",
+                        "type": "string",
+                        "maxLength": 2
+                      }
+                    }
+                  },
+                  "image": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 400000
+                  },
+                  "summary": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "url": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "profiles": {
+                    "default": [],
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "network": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 50
+                        },
+                        "url": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 300
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  }
+                }
+              },
+              "work": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "name": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "position": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "location": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "startDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "endDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "isCurrent": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "summary": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 3000
+                    },
+                    "highlights": {
+                      "default": [],
+                      "maxItems": 15,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 300
+                      }
+                    },
+                    "url": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 300
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "education": {
+                "default": [],
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "institution": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "area": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "studyType": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "startDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "endDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "isCurrent": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 30
+                    },
+                    "summary": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 3000
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "skills": {
+                "default": [],
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "category": {
+                      "default": "professional",
+                      "type": "string",
+                      "enum": [
+                        "professional",
+                        "tools",
+                        "soft",
+                        "language",
+                        "other"
+                      ]
+                    },
+                    "level": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "basic",
+                            "intermediate",
+                            "advanced",
+                            "expert"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              },
+              "certificates": {
+                "default": [],
+                "maxItems": 30,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "name": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "issuer": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "date": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "url": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "credentialId": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 100
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "awards": {
+                "default": [],
+                "maxItems": 30,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "title": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "awarder": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "date": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "summary": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 3000
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "projects": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "name": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "role": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "entity": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "startDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "endDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "isCurrent": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "description": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 3000
+                    },
+                    "highlights": {
+                      "default": [],
+                      "maxItems": 15,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 300
+                      }
+                    },
+                    "keywords": {
+                      "default": [],
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 50
+                      }
+                    },
+                    "url": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 300
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "activities": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "organization": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "position": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "startDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "endDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "isCurrent": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "summary": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 3000
+                    },
+                    "highlights": {
+                      "default": [],
+                      "maxItems": 15,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 300
+                      }
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              },
+              "interests": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "cv"
+        ]
+      },
+      "HealthResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ]
+          },
+          "db": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "error"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "db"
+        ],
+        "additionalProperties": false
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "VALIDATION_ERROR",
+                  "CONSENT_REQUIRED",
+                  "UNAUTHORIZED",
+                  "NOT_FOUND",
+                  "INPUT_TOO_LONG",
+                  "FILE_TOO_LARGE",
+                  "UNSUPPORTED_FILE",
+                  "FILE_UNREADABLE",
+                  "TOO_MANY_PAGES",
+                  "RATE_LIMITED",
+                  "AI_BUSY",
+                  "AI_PROVIDER_ERROR",
+                  "AI_OUTPUT_INVALID",
+                  "AI_DISABLED",
+                  "AI_TIMEOUT",
+                  "INTERNAL_ERROR"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "description": "Thông báo tiếng Việt, hiển thị được cho người dùng."
+              },
+              "details": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false
+      },
+      "AiStatusResponse": {
+        "type": "object",
+        "properties": {
+          "aiEnabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "aiEnabled"
+        ],
+        "additionalProperties": false
+      },
+      "SkillsResponse": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Id của request AI."
+          },
+          "professional": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "soft": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "cached": {
+            "type": "boolean",
+            "description": "true nếu lấy từ cache (không tính lượt)."
+          },
+          "model": {
+            "type": "string",
+            "description": "Model thực sự đã tạo ra kết quả (model fast nếu đã tự chuyển).",
+            "example": "gemini-3.5-flash-lite"
+          },
+          "fallbackFrom": {
+            "description": "Model ban đầu nếu hệ thống đã tự chuyển sang model khác vì model ban đầu quá tải hoặc hết giờ; null nếu không chuyển.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "professional",
+          "tools",
+          "soft",
+          "cached",
+          "model",
+          "fallbackFrom"
+        ],
+        "additionalProperties": false
+      },
+      "ImproveTextResponse": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Id của request AI."
+          },
+          "text": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string",
+            "description": "Model thực sự đã tạo ra kết quả (model fast nếu đã tự chuyển).",
+            "example": "gemini-3.5-flash-lite"
+          },
+          "fallbackFrom": {
+            "description": "Model ban đầu nếu hệ thống đã tự chuyển sang model khác vì model ban đầu quá tải hoặc hết giờ; null nếu không chuyển.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "requestId",
+          "text",
+          "model",
+          "fallbackFrom"
+        ],
+        "additionalProperties": false
+      },
+      "DraftListResponse": {
+        "type": "object",
+        "properties": {
+          "drafts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftSummary"
+            }
+          }
+        },
+        "required": [
+          "drafts"
+        ],
+        "additionalProperties": false
+      },
+      "DraftSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ]
+          },
+          "template": {
+            "type": "string",
+            "enum": [
+              "modern",
+              "professional",
+              "creative",
+              "ats"
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "language",
+          "template",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "Draft": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "cv": {
+            "type": "object",
+            "properties": {
+              "schemaVersion": {
+                "default": 1,
+                "type": "number",
+                "const": 1
+              },
+              "language": {
+                "default": "vi",
+                "type": "string",
+                "enum": [
+                  "vi",
+                  "en"
+                ]
+              },
+              "template": {
+                "default": "modern",
+                "type": "string",
+                "enum": [
+                  "modern",
+                  "professional",
+                  "creative",
+                  "ats"
+                ]
+              },
+              "target": {
+                "type": "object",
+                "properties": {
+                  "industry": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "specialization": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "yearsOfExperience": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 50,
+                        "multipleOf": 0.5
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "industry",
+                  "specialization",
+                  "yearsOfExperience"
+                ],
+                "additionalProperties": false
+              },
+              "basics": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "label": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "dateOfBirth": {
+                    "default": "",
+                    "type": "string",
+                    "pattern": "^(?:\\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01]))?$"
+                  },
+                  "gender": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "male",
+                          "female",
+                          "other"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "email": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 254
+                  },
+                  "phone": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 30
+                  },
+                  "location": {
+                    "type": "object",
+                    "properties": {
+                      "address": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "city": {
+                        "default": "",
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "countryCode": {
+                        "default": "VN",
+                        "type": "string",
+                        "maxLength": 2
+                      }
+                    },
+                    "required": [
+                      "address",
+                      "city",
+                      "countryCode"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "image": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 400000
+                  },
+                  "summary": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "url": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "profiles": {
+                    "default": [],
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "network": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 50
+                        },
+                        "url": {
+                          "default": "",
+                          "type": "string",
+                          "maxLength": 300
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "network",
+                        "url"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "label",
+                  "dateOfBirth",
+                  "gender",
+                  "email",
+                  "phone",
+                  "location",
+                  "image",
+                  "summary",
+                  "url",
+                  "profiles"
+                ],
+                "additionalProperties": false
+              },
+              "work": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "name": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "position": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "location": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "startDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "endDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "isCurrent": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "summary": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 3000
+                    },
+                    "highlights": {
+                      "default": [],
+                      "maxItems": 15,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 300
+                      }
+                    },
+                    "url": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 300
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "position",
+                    "location",
+                    "startDate",
+                    "endDate",
+                    "isCurrent",
+                    "summary",
+                    "highlights",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "education": {
+                "default": [],
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "institution": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "area": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "studyType": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "startDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "endDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "isCurrent": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "score": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 30
+                    },
+                    "summary": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 3000
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "institution",
+                    "area",
+                    "studyType",
+                    "startDate",
+                    "endDate",
+                    "isCurrent",
+                    "score",
+                    "summary"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "skills": {
+                "default": [],
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "category": {
+                      "default": "professional",
+                      "type": "string",
+                      "enum": [
+                        "professional",
+                        "tools",
+                        "soft",
+                        "language",
+                        "other"
+                      ]
+                    },
+                    "level": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "basic",
+                            "intermediate",
+                            "advanced",
+                            "expert"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "category",
+                    "level"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "certificates": {
+                "default": [],
+                "maxItems": 30,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "name": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "issuer": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "date": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "url": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "credentialId": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 100
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "issuer",
+                    "date",
+                    "url",
+                    "credentialId"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "awards": {
+                "default": [],
+                "maxItems": 30,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "title": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "awarder": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "date": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "summary": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 3000
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "awarder",
+                    "date",
+                    "summary"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "projects": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "name": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "role": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 100
+                    },
+                    "entity": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "startDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "endDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "isCurrent": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "description": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 3000
+                    },
+                    "highlights": {
+                      "default": [],
+                      "maxItems": 15,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 300
+                      }
+                    },
+                    "keywords": {
+                      "default": [],
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 50
+                      }
+                    },
+                    "url": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 300
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "role",
+                    "entity",
+                    "startDate",
+                    "endDate",
+                    "isCurrent",
+                    "description",
+                    "highlights",
+                    "keywords",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "activities": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "organization": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "position": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 150
+                    },
+                    "startDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "endDate": {
+                      "default": "",
+                      "type": "string",
+                      "pattern": "^(?:\\d{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01]))?)?)?$"
+                    },
+                    "isCurrent": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "summary": {
+                      "default": "",
+                      "type": "string",
+                      "maxLength": 3000
+                    },
+                    "highlights": {
+                      "default": [],
+                      "maxItems": 15,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 300
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "organization",
+                    "position",
+                    "startDate",
+                    "endDate",
+                    "isCurrent",
+                    "summary",
+                    "highlights"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "interests": {
+                "default": [],
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "schemaVersion",
+              "language",
+              "template",
+              "target",
+              "basics",
+              "work",
+              "education",
+              "skills",
+              "certificates",
+              "awards",
+              "projects",
+              "activities",
+              "interests"
+            ],
+            "additionalProperties": false
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "cv",
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "securitySchemes": {
+      "apiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-api-key"
+      }
+    }
+  }
+}

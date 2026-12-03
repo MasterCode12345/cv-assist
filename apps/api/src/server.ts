@@ -1,6 +1,6 @@
 import { createApp } from './app.js';
 import { loadRootEnvFile, parseEnv, type Env } from './config/env.js';
-import { createDatabase } from './db/client.js';
+import { createContainer } from './container.js';
 import { createLogger } from './lib/logger.js';
 
 function loadEnvOrExit(): Env {
@@ -15,12 +15,15 @@ function loadEnvOrExit(): Env {
 
 const env = loadEnvOrExit();
 const logger = createLogger();
-
-const database = createDatabase(env.DATABASE_URL, logger);
-const app = createApp({ env, logger, checkDb: () => database.ping() });
+const { database, stores, ai } = createContainer(env, logger);
+const app = createApp({ env, logger, stores, ai, checkDb: () => database.ping() });
 
 const server = app.listen(env.API_PORT, () => {
-  logger.info('server_started', { port: env.API_PORT });
+  logger.info('server_started', {
+    port: env.API_PORT,
+    status: ai ? 'ai_enabled' : 'ai_disabled',
+    ...(ai ? { provider: env.CV_AI_PROVIDER } : {}),
+  });
 });
 
 server.on('error', (error: NodeJS.ErrnoException) => {
