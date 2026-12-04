@@ -402,6 +402,7 @@ describe('GET /admin/cv-ai/stats', () => {
 
 describe('parseEnv: khóa quản trị và thời gian giữ dữ liệu', () => {
   const BASE = {
+    NODE_ENV: 'development',
     DATABASE_URL: 'postgres://u:p@localhost:5433/db',
     CV_AI_SERVICE_API_KEY: 'k'.repeat(32),
     CV_AI_ENABLED: 'false',

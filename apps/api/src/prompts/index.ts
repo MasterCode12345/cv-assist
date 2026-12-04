@@ -5,6 +5,7 @@ import {
   LANGUAGES,
   SUMMARY_TONES,
   reviewCv,
+  type CvExperience,
 } from '@cv-assist/cv-schema';
 import { z } from 'zod';
 import { sha256Hex, stableStringify } from '../lib/hash.js';
@@ -120,7 +121,6 @@ export function renderPromptsForLock(): string {
             industry: '{industry}',
             specialization: '{specialization}',
             years: '3-5',
-            yearsOfExperience: 3,
             template,
             language,
           }),
@@ -180,14 +180,19 @@ export function renderPromptsForLock(): string {
   parts.push(stableStringify(matchRequirementsPrompt.build({ jobText: '{job}' })));
   for (const language of LANGUAGES) {
     const cv = { ...LOCK_REVIEW_CV, language };
-    for (const yearsOfExperience of [3, null]) {
+    const experiences: Array<CvExperience | null> = [
+      { kind: 'years', years: 3, source: 'summary' },
+      { kind: 'range', bucket: '3-5' },
+      null,
+    ];
+    for (const experience of experiences) {
       parts.push(
         stableStringify(
           matchSummaryPrompt.build({
             cvText: renderReviewCv(cv).text,
             language,
             jobTitle: '{title}',
-            yearsOfExperience,
+            experience,
             matched: ['{matched}'],
             missing: ['{missing}'],
           }),

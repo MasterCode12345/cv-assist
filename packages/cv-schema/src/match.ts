@@ -15,6 +15,12 @@ import {
 } from './api/match.js';
 import type { Cv } from './cv.js';
 import { SKILL_CATEGORIES } from './enums.js';
+import {
+  YEARS_BUCKET_RANGES,
+  yearsBucket,
+  yearsBucketText,
+  type YearsBucket,
+} from './experience.js';
 import { setAtPath } from './field-path.js';
 import { findCommonLanguage } from './language-names.js';
 import { containsTokens, foldText, matchTokens, skillMatchKey } from './skill-match.js';
@@ -182,11 +188,21 @@ function monthIndex(value: string, end: boolean): number | null {
   return year * 12 + (month - 1);
 }
 
+/** Ngày của một mục Kinh nghiệm: đủ để cộng số năm làm việc (CV đầy đủ hay CV rút gọn đều có). */
+export interface WorkDates {
+  startDate: string;
+  endDate: string;
+  isCurrent: boolean;
+}
+
 /**
  * Tổng số năm làm việc theo mục Kinh nghiệm (gộp các khoảng chồng nhau), làm tròn 0,5 năm.
  * null nếu không có kinh nghiệm nào có ngày bắt đầu.
  */
-export function workYears(cv: Cv, now: Date = new Date()): number | null {
+export function workYears(
+  cv: { readonly work: readonly WorkDates[] },
+  now: Date = new Date(),
+): number | null {
   const current = now.getFullYear() * 12 + now.getMonth();
   const ranges = cv.work
     .map((w) => {
@@ -230,13 +246,47 @@ export function statedYearsOfExperience(text: string): number | null {
 }
 
 /**
- * Số năm kinh nghiệm của CV, theo thứ tự:
+ * Kinh nghiệm của CV: một số năm cụ thể, hoặc chỉ một khoảng (nhóm chọn ở định hướng).
+ * - `years`: số người dùng tự viết trong mục tiêu (`source: 'summary'`) hoặc cộng từ ngày làm việc
+ *   (`source: 'work'`);
+ * - `range`: chỉ biết nhóm, ví dụ "3–5 năm". Không bao giờ coi một số trong khoảng là số thật.
+ */
+export type CvExperience =
+  | { kind: 'years'; years: number; source: 'summary' | 'work' }
+  | { kind: 'range'; bucket: YearsBucket };
+
+/** Phần CV cần để biết kinh nghiệm: CV đầy đủ (`Cv`) hoặc CV rút gọn của /summary (`CvCompact`). */
+export type ExperienceSource = {
+  readonly target: { readonly yearsOfExperience: number | null };
+  readonly work: readonly WorkDates[];
+} & ({ readonly basics: { readonly summary: string } } | { readonly summary: string });
+
+/**
+ * Kinh nghiệm của CV, theo thứ tự:
  * 1. số người dùng tự viết trong mục tiêu nghề nghiệp ("… với 3 năm kinh nghiệm …");
- * 2. số tự khai ở định hướng (`target.yearsOfExperience`: số đại diện của nhóm, "3–5 năm" lưu là 3);
+ * 2. khoảng tự chọn ở định hướng (`target.yearsOfExperience` được hiểu theo nhóm: "3–5 năm" lưu là
+ *    3, nên chỉ biết khoảng 3–5, không biết số cụ thể);
  * 3. cộng từ ngày làm việc ở mục Kinh nghiệm.
  */
-export const cvYearsOfExperience = (cv: Cv, now: Date = new Date()): number | null =>
-  statedYearsOfExperience(cv.basics.summary) ?? cv.target.yearsOfExperience ?? workYears(cv, now);
+export function cvExperience(cv: ExperienceSource, now: Date = new Date()): CvExperience | null {
+  const stated = statedYearsOfExperience('basics' in cv ? cv.basics.summary : cv.summary);
+  if (stated !== null) return { kind: 'years', years: stated, source: 'summary' };
+  const target = cv.target.yearsOfExperience;
+  if (target !== null) return { kind: 'range', bucket: yearsBucket(target) };
+  const work = workYears(cv, now);
+  return work === null ? null : { kind: 'years', years: work, source: 'work' };
+}
+
+/**
+ * Tỉ lệ đạt yêu cầu số năm. Một khoảng chỉ được tính theo cận dưới (phần chắc chắn có): "3–5 năm"
+ * so với yêu cầu 4 năm là 3/4. Người dùng ghi rõ số năm trong mục tiêu thì so bằng số đó.
+ */
+export function experienceRatio(experience: CvExperience | null, minYears: number): number {
+  if (minYears <= 0 || experience === null) return 0;
+  const years =
+    experience.kind === 'years' ? experience.years : YEARS_BUCKET_RANGES[experience.bucket].min;
+  return Math.min(1, years / minYears);
+}
 
 // ---- Học vấn ---------------------------------------------------------------------------------
 
@@ -310,16 +360,27 @@ export function matchCv(
     });
   }
 
-  // Số năm kinh nghiệm: số tự viết trong mục tiêu, rồi số tự khai ở định hướng, rồi cộng từ ngày làm việc
-  const cvYears = cvYearsOfExperience(cv, options.now);
+  // Số năm kinh nghiệm: số tự viết trong mục tiêu, rồi khoảng tự chọn ở định hướng, rồi cộng từ
+  // ngày làm việc. Khoảng tính theo cận dưới; yêu cầu nằm trong khoảng thì nhắc ghi rõ số năm.
+  const experience = cvExperience(cv, options.now);
   const minYears = requirements.minYearsOfExperience;
+  let cvYearsDetail = 'chưa rõ';
+  let hint = '';
+  if (experience?.kind === 'years') cvYearsDetail = `${yearsText(experience.years)} năm`;
+  if (experience?.kind === 'range') {
+    const { min, max } = YEARS_BUCKET_RANGES[experience.bucket];
+    cvYearsDetail = yearsBucketText(experience.bucket, 'vi');
+    if (min < minYears && (max === null || minYears <= max)) {
+      hint = ' · Ghi rõ số năm vào mục tiêu để so chính xác';
+    }
+  }
   groups.push({
     id: 'experience',
     applicable: minYears > 0,
-    ratio: minYears > 0 && cvYears !== null ? Math.min(1, cvYears / minYears) : 0,
+    ratio: experienceRatio(experience, minYears),
     detail:
       minYears > 0
-        ? `CV: ${cvYears === null ? 'chưa rõ' : `${yearsText(cvYears)} năm`} · Yêu cầu: ${yearsText(minYears)} năm`
+        ? `CV: ${cvYearsDetail} · Yêu cầu: ${yearsText(minYears)} năm${hint}`
         : 'Tin không nêu',
   });
 
@@ -387,7 +448,16 @@ export function matchCv(
         (applicable.reduce((sum, g) => sum + MATCH_WEIGHTS[g.id] * g.ratio, 0) / totalWeight) * 100,
       )
     : null;
-  return { score, groups: ordered, keywords, cvYears };
+  return {
+    score,
+    groups: ordered,
+    keywords,
+    cvYears: experience?.kind === 'years' ? experience.years : null,
+    cvYearsRange:
+      experience?.kind === 'range'
+        ? { bucket: experience.bucket, ...YEARS_BUCKET_RANGES[experience.bucket] }
+        : null,
+  };
 }
 
 /** Nhóm có tên này của kết quả so khớp. */

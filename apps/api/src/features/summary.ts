@@ -10,6 +10,11 @@ import { summaryPrompt } from '../prompts/index.js';
 import { renderCompactCv } from '../prompts/summary.prompt.js';
 import { findUnsupportedCredentials } from '../services/credential-guard.js';
 import { setQuotaHeaders } from '../services/quota.js';
+import {
+  createYearsStreamGuard,
+  summaryExperience,
+  yearNumbersIn,
+} from '../services/summary-guard.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
 import type { FeatureDeps } from './deps.js';
 
@@ -31,6 +36,9 @@ function send(res: Response, event: SummaryStreamEvent): void {
  *   phần chữ đã nhận và cho bấm Thử lại. Không ghép chữ của hai model.
  * - Viết xong mà có bằng cấp / trường học CV chưa có ("Cử nhân…", "tốt nghiệp Đại học…"): gửi
  *   { type: 'error', code: 'AI_OUTPUT_INVALID' } thay cho done, hoàn lượt; giao diện bỏ kết quả như trên.
+ * - Số năm kinh nghiệm: chữ đi qua `createYearsStreamGuard` trước khi gửi. CV chỉ có khoảng chọn ở
+ *   định hướng ("3–5 năm") thì số năm cụ thể người dùng chưa ghi thành đúng khoảng hoặc `[X]`. Câu có
+ *   chữ số được giữ lại tới hết câu rồi mới gửi.
  */
 export function summaryHandler(deps: FeatureDeps): RequestHandler {
   return async (req, res) => {
@@ -75,13 +83,31 @@ export function summaryHandler(deps: FeatureDeps): RequestHandler {
       model: stream.modelId,
       fallbackFrom: stream.fallbackFrom,
     });
-    send(res, { type: 'delta', text: stream.firstChunk });
+    // Số "N năm" người dùng tự ghi trong CV (không tính nhóm năm ở định hướng): câu nêu đúng số này thì giữ
+    const supported = yearNumbersIn([
+      renderCompactCv({ ...input.cv, target: { ...input.cv.target, yearsOfExperience: null } }),
+    ]);
+    const years = createYearsStreamGuard(summaryExperience(input.cv), input.language, {
+      supported,
+    });
+    let fullText = '';
+    const sendText = (text: string) => {
+      if (!text) return;
+      fullText += text;
+      send(res, { type: 'delta', text });
+    };
+    sendText(years.push(stream.firstChunk));
 
     try {
-      let fullText = stream.firstChunk;
-      for await (const text of stream.rest) {
-        fullText += text;
-        send(res, { type: 'delta', text });
+      for await (const text of stream.rest) sendText(years.push(text));
+      const rest = years.end();
+      sendText(rest.text);
+      if (rest.fixed > 0) {
+        deps.logger.info('cv_ai_output_cleaned', {
+          requestId,
+          feature: 'summary',
+          fixedYears: rest.fixed,
+        });
       }
       const sources = [renderCompactCv(input.cv), input.targetTitle];
       if (findUnsupportedCredentials(fullText, sources).length > 0) {

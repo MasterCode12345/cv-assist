@@ -17,10 +17,17 @@ import {
   findUnsupportedCredentials,
   findUnsupportedWorkplaceTypes,
 } from '../services/credential-guard.js';
-import { collectNumberKeys, guardNumbers } from '../services/number-guard.js';
+import { collectNumberKeys } from '../services/number-guard.js';
 import { setQuotaHeaders } from '../services/quota.js';
+import {
+  cvYearNumbers,
+  formatYears,
+  guardYearsAndNumbers,
+  summaryExperience,
+} from '../services/summary-guard.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
 import type { FeatureDeps } from './deps.js';
+import { checkChargedResponse } from './respond.js';
 
 const MAX_SUGGESTIONS = 5;
 const MAX_MESSAGE = 400;
@@ -70,7 +77,13 @@ export function cleanSuggestions(
   raw: ReviewLlmOutput['suggestions'],
   context: { cv: Cv; paths: ReadonlySet<string>; sources: readonly string[] },
 ): CleanedSuggestions {
-  const allowedNumbers = collectNumberKeys(context.sources);
+  // Số năm kinh nghiệm: cùng nguồn với /match (số tự ghi → khoảng tự chọn → cộng từ ngày làm việc)
+  const experience = summaryExperience(context.cv);
+  const allowed = [...context.sources];
+  if (experience?.kind === 'years')
+    allowed.push(formatYears(experience.years, context.cv.language));
+  const allowedNumbers = collectNumberKeys(allowed);
+  const supported = cvYearNumbers(context.cv);
   const seen = new Set<string>();
   const suggestions: ReviewSuggestion[] = [];
   let droppedFields = 0;
@@ -86,8 +99,16 @@ export function cleanSuggestions(
     if (!message) continue;
     let example = shorten(cleanText(item.example, { multiline: true }), MAX_EXAMPLE);
     if (example) {
-      const guarded = guardNumbers(example, allowedNumbers);
-      replacedNumbers += guarded.replaced;
+      // Câu ví dụ cho mục tiêu: cụm số năm đầu tiên là tổng số năm. Câu cho dòng khác: chỉ giữ số
+      // năm có căn cứ.
+      const guarded = guardYearsAndNumbers(example, {
+        allowedNumbers,
+        experience,
+        language: context.cv.language,
+        supported,
+        firstIsTotal: field === 'basics.summary',
+      });
+      replacedNumbers += guarded.replacedNumbers + guarded.fixedYears;
       example = guarded.text;
       const current = getAtPath(context.cv, field);
       if (
@@ -170,6 +191,15 @@ export function reviewHandler(deps: FeatureDeps): RequestHandler {
         droppedExamples: cleaned.droppedExamples,
       });
     }
+    const payload = await checkChargedResponse(deps, reservation, ReviewResponseSchema, {
+      requestId,
+      score: review.score,
+      ready: review.ready,
+      checks: review.checks,
+      suggestions: cleaned.suggestions,
+      model: result.modelId,
+      fallbackFrom: result.fallbackFrom,
+    });
     await recordAiRequest(res, deps, {
       status: 'success',
       usage: result.usage,
@@ -178,16 +208,6 @@ export function reviewHandler(deps: FeatureDeps): RequestHandler {
       fallbackFrom: result.fallbackFrom,
     });
     setModelHeaders(res, result.modelId, result.fallbackFrom);
-    res.json(
-      ReviewResponseSchema.parse({
-        requestId,
-        score: review.score,
-        ready: review.ready,
-        checks: review.checks,
-        suggestions: cleaned.suggestions,
-        model: result.modelId,
-        fallbackFrom: result.fallbackFrom,
-      }),
-    );
+    res.json(payload);
   };
 }

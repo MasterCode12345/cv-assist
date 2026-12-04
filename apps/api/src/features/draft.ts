@@ -17,11 +17,13 @@ import {
   findUnsupportedCredentials,
   findUnsupportedWorkplaceTypes,
 } from '../services/credential-guard.js';
-import { collectNumberKeys, guardNumbers } from '../services/number-guard.js';
+import { collectNumberKeys } from '../services/number-guard.js';
 import { setQuotaHeaders } from '../services/quota.js';
+import { guardYearsAndNumbers, targetExperience } from '../services/summary-guard.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
 import type { FeatureDeps } from './deps.js';
 import { cleanSuggestions, filterForUser } from './skills.js';
+import { checkChargedResponse } from './respond.js';
 
 const MAX = { titles: 3, summaries: 3, certifications: 4 } as const;
 
@@ -60,22 +62,28 @@ function uniqueBy<T>(items: T[], key: (item: T) => string, max: number): T[] {
   return result;
 }
 
-/** Làm sạch gợi ý /draft: bỏ trùng, cắt độ dài, chặn số bịa trong mục tiêu, lọc kỹ năng trùng ngành. */
+/**
+ * Làm sạch gợi ý /draft: bỏ trùng, cắt độ dài, chặn số bịa trong mục tiêu, lọc kỹ năng trùng ngành.
+ * Số năm kinh nghiệm chỉ là nhóm chọn ở định hướng ("3–5 năm" lưu là 3): số đại diện KHÔNG là số có
+ * căn cứ; mục tiêu nêu một số năm cụ thể thì đổi thành đúng khoảng (cụm đầu) hoặc `[X]`.
+ */
 export function cleanDraft(
   output: DraftLlmOutput,
   input: AiDraftRequest,
 ): Omit<AiDraftResponse, 'requestId' | 'model' | 'fallbackFrom'> & {
   replacedNumbers: number;
+  fixedYears: number;
   droppedItems: number;
 } {
   const sources = [
     input.industry,
     input.specialization,
-    String(input.yearsOfExperience),
     EXPERIENCE_LEVEL[yearsBucket(input.yearsOfExperience)],
   ];
-  const allowed = collectNumberKeys(sources);
+  const allowed = collectNumberKeys([input.industry, input.specialization]);
+  const experience = targetExperience(input.yearsOfExperience);
   let replacedNumbers = 0;
+  let fixedYears = 0;
   let droppedItems = 0;
 
   const titles = uniqueBy(
@@ -97,8 +105,13 @@ export function cleanDraft(
         return !unsupported;
       })
       .map((s) => {
-        const guarded = guardNumbers(s, allowed);
-        replacedNumbers += guarded.replaced;
+        const guarded = guardYearsAndNumbers(s, {
+          allowedNumbers: allowed,
+          experience,
+          language: input.language,
+        });
+        replacedNumbers += guarded.replacedNumbers;
+        fixedYears += guarded.fixedYears;
         return guarded.text;
       }),
     foldDiacritics,
@@ -121,7 +134,7 @@ export function cleanDraft(
     (c) => foldDiacritics(c.name),
     MAX.certifications,
   );
-  return { titles, summaries, skills, certifications, replacedNumbers, droppedItems };
+  return { titles, summaries, skills, certifications, replacedNumbers, fixedYears, droppedItems };
 }
 
 /** POST /api/cv-ai/draft: gợi ý chức danh, mục tiêu nghề nghiệp, kỹ năng, chứng chỉ sau "Tiếp tục với AI". */
@@ -160,15 +173,22 @@ export function aiDraftHandler(deps: FeatureDeps): RequestHandler {
       throw error;
     }
 
-    const { replacedNumbers, droppedItems, ...suggestions } = cleaned;
-    if (replacedNumbers > 0 || droppedItems > 0) {
+    const { replacedNumbers, fixedYears, droppedItems, ...suggestions } = cleaned;
+    if (replacedNumbers > 0 || fixedYears > 0 || droppedItems > 0) {
       deps.logger.info('cv_ai_output_cleaned', {
         requestId,
         feature: 'draft',
         replacedNumbers,
+        fixedYears,
         droppedItems,
       });
     }
+    const payload = await checkChargedResponse(deps, reservation, AiDraftResponseSchema, {
+      requestId,
+      ...suggestions,
+      model: result.modelId,
+      fallbackFrom: result.fallbackFrom,
+    });
     await recordAiRequest(res, deps, {
       status: 'success',
       usage: result.usage,
@@ -177,13 +197,6 @@ export function aiDraftHandler(deps: FeatureDeps): RequestHandler {
       fallbackFrom: result.fallbackFrom,
     });
     setModelHeaders(res, result.modelId, result.fallbackFrom);
-    res.json(
-      AiDraftResponseSchema.parse({
-        requestId,
-        ...suggestions,
-        model: result.modelId,
-        fallbackFrom: result.fallbackFrom,
-      }),
-    );
+    res.json(payload);
   };
 }

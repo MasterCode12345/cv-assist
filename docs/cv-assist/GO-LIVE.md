@@ -26,6 +26,7 @@
 - [ ] `npm run cv-ai:probe -- --models=<model chính>,<model nhanh>`: mỗi model tốn **một** lượt. Xem lỗi 429/503, thời gian phản hồi và số token. Giới hạn của key trả phí khác key miễn phí, nên kết quả có thể khác lúc phát triển.
 - [ ] Chốt `CV_AI_MODEL` và `CV_AI_MODEL_FAST` theo kết quả probe. Nếu đổi model, cập nhật bảng giá ở mục 1.
 - [ ] `npm run smoke:cv-ai`: gọi model thật qua từng endpoint AI (trừ `/parse`) bằng dữ liệu giả (11 bước, khoảng 13 lượt). Không bước nào lỗi và mọi dòng "Kiểm tra" đều ✔ (gồm: `/match` bỏ qua câu chèn lệnh, không dùng yêu cầu tuổi/giới tính/hôn nhân, mục tiêu dùng đúng số năm của CV; `/translate-cv` giữ số, tên riêng, chỗ trống `[ ]`). Đọc lại chất lượng tiếng Việt.
+- [ ] `npm run smoke:cv-ai -- --only=match,review --years-range` (3 lượt) và `-- --only=draft,summary --years-range` (2 lượt): CV chỉ có khoảng "3–5 năm" ở định hướng thì hộp thoại so khớp, mục tiêu gợi ý, phương án của `/draft`, chữ của `/summary` và câu ví dụ không nêu một số năm cụ thể.
 - [ ] `npm run eval:cv-ai`: đo `/parse` trên 8 CV giả trong `fixtures/` (8 lượt). Ghi lại tỉ lệ đúng làm mốc cho mục 4.
 
 ## 4. Đo chất lượng trên CV thật
@@ -61,11 +62,12 @@
 
 - [ ] `npm run db:migrate` trên database thật.
 - [ ] Lên lịch `npm run db:prune` chạy mỗi ngày (cron hoặc Kubernetes CronJob, xem README mục "Giữ và xóa dữ liệu"). Chạy thử `npm run db:prune -- --dry-run` một lần trước.
-- [ ] `NODE_ENV=production` cho api (`npm start` của api không tự đặt; không đặt thì mặc định là `development`): provider `mock` bị chặn, không in stack của lỗi ra stderr. Web tự chạy `production` khi `next build` / `next start` (cookie có `secure`). Ở mọi môi trường, stack in ra (chỉ khi `development`) đều đã bỏ message của lỗi, vì message có thể chứa dữ liệu người dùng.
+- [ ] `NODE_ENV=production` cho api, đặt bằng biến môi trường của server/container (`npm start` của api không tự đặt). Từ v0.1.1 biến này bắt buộc: thiếu thì api không khởi động và báo cách đặt; không bao giờ tự mặc định là `development`. Không chép `.env.example` (có `NODE_ENV=development`) làm cấu hình môi trường thật. Khi là `production`: provider `mock` bị chặn, không in stack của lỗi ra stderr. Web tự chạy `production` khi `next build` / `next start` (cookie có `secure`). Ở mọi môi trường, stack in ra (chỉ khi `development`) đều đã bỏ message của lỗi, vì message có thể chứa dữ liệu người dùng.
 - [ ] Giám sát `GET /health` (gửi kèm `x-api-key`): trả 503 khi mất kết nối database.
 - [ ] Chốt `CV_AI_DAILY_LIMIT_PER_USER` theo ngân sách (mặc định 30 lượt mỗi người mỗi ngày).
 - [ ] Thử một lượt trên môi trường thật với tài khoản nội bộ, rồi kiểm tra log api **không** có nội dung CV, email, SĐT hay khóa.
 - [ ] Mở trang thống kê (`GET /admin/cv-ai/stats` hoặc trang quản trị của vnejob) sau ngày đầu: xem tỉ lệ lỗi, tỉ lệ chuyển model dự phòng, p95 và chi phí ước tính.
+- [ ] `x-user-id` là **id tài khoản thật** của người dùng đã đăng nhập vnejob, do backend vnejob đặt (không lấy từ cookie hay dữ liệu trình duyệt gửi lên). Hạn mức lượt mỗi ngày tính theo id này, nên người dùng không thể có thêm lượt bằng cách xóa cookie như ở bản demo (REVIEW.md, D1).
 - [ ] `x-user-id` của người dùng thật **không** bắt đầu bằng `smoke-`, `eval-`, `e2e-`: thống kê coi các id này là dữ liệu thử nghiệm và mặc định không tính. Tài khoản QA của vnejob nên dùng tiền tố `e2e-` để không làm lệch số liệu.
 - [ ] **Khi dữ liệu thật lớn lên** (ví dụ `cv_ai_requests` vài triệu dòng, hoặc trang thống kê hay `db:prune` mất vài giây): thêm index theo thời gian cho `cv_ai_requests`. Chưa thêm sẵn vì dữ liệu còn nhỏ và mỗi index làm việc ghi log chậm thêm một chút. Kiểm trước bằng `EXPLAIN ANALYZE` câu thống kê.
   1. Trong `apps/api/src/db/schema.ts`, thêm vào danh sách index của `cvAiRequests`: `index('cv_ai_requests_created_at_idx').on(t.createdAt)`.
@@ -88,3 +90,11 @@
 - [ ] Diễn tập một lần trên môi trường staging và ghi lại thời gian thực tế từ lúc đổi biến tới lúc có hiệu lực.
 - [ ] Ghi rõ ai được quyền bật/tắt và khi nào cần tắt: chi phí vượt ngân sách, provider trả nội dung sai hàng loạt, sự cố dữ liệu, hoặc pháp lý yêu cầu.
 - [ ] Nếu nghi lộ khóa: thu hồi key của provider trước, sau đó mới đổi `CV_AI_SERVICE_API_KEY` và `CV_ADMIN_KEY`.
+
+## 8. Bản demo `apps/web` (nếu vẫn chạy)
+
+Bản demo chỉ để phát triển và trình diễn. vnejob gắn module vào trang của họ theo [INTEGRATION.md](INTEGRATION.md), không cần chạy `apps/web` ở môi trường thật. Nếu vẫn chạy bản demo ở đâu đó:
+
+- [ ] **Không mở bản demo ra Internet khi dùng key trả phí** (REVIEW.md, D1). BFF của bản demo tạo id người dùng mới cho mọi request không có cookie `cv_demo_uid`, nên xóa cookie là có thêm lượt; ai cũng có thể làm tăng hóa đơn. Chỉ chạy trong mạng nội bộ, sau VPN hoặc sau một lớp đăng nhập. Muốn mở công khai thì phải thêm giới hạn theo IP ở reverse proxy trước.
+- [ ] BFF chỉ chặn body lớn theo header `Content-Length` (trên 6 MB). Body gửi kiểu chunked không có header này nên đi qua BFF; api vẫn chặn ở 5 MB (`/parse`) và 256 KB (JSON), nên không cần sửa (REVIEW.md, D7). Nếu đặt bản demo sau reverse proxy, đặt thêm giới hạn kích thước body ở proxy (ví dụ `client_max_body_size 6m` của nginx).
+- [ ] Trang `/admin/ai`: đặt `ADMIN_PASSWORD` dài (ít nhất 16 ký tự, sinh ngẫu nhiên). Từ v0.1.1, sai mật khẩu 5 lần trong 15 phút thì khóa đăng nhập 15 phút cho **mọi người** (đếm chung, không theo IP vì IP lấy từ header giả được), kể cả khi nhập đúng. Bộ đếm nằm trong bộ nhớ, khởi động lại web là mất. Trang có CSP cơ bản, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. Đăng xuất chỉ xóa cookie: phiên cũ còn hiệu lực tới khi hết 8 giờ; muốn hủy mọi phiên ngay thì đổi `ADMIN_PASSWORD` rồi khởi động lại web.

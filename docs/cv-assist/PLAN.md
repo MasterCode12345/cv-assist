@@ -28,6 +28,7 @@
 - [x] Phase 5: đo lường, quyền riêng tư, tài liệu bàn giao (thống kê `/admin/ai`, `db:prune`, README, INTEGRATION, GO-LIVE) (xong 2026-12-04, commit `6c881c2`)
 - [x] Phase 6: so CV với tin tuyển dụng (`/match`) và dịch toàn bộ CV (`/translate-cv`) (xong 2026-12-04, commit `a001471`)
 - [x] Phase 7: rà soát toàn bộ, tài liệu bàn giao, ảnh chụp màn hình, phát hành `v0.1.0` (xong 2026-12-04, commit `7bab578` và bản kiểm lại `chore: verify and complete Phase 7`)
+- [x] v0.1.1: bản sửa theo quyết định cho REVIEW.md: D2–D6 đã sửa (S10–S14: `NODE_ENV` bắt buộc, số năm dạng khoảng ở `/match` và `/review`, response sai schema trả 500 và hoàn lượt, tên riêng của `/translate-cv` vào `<user_data>`, khóa đăng nhập và CSP cho `/admin/ai`), D8 (cùng cách D3 cho `/draft` và `/summary`); D1, D7 ghi vào GO-LIVE (xong 2026-12-04, tag `v0.1.1`)
 
 ## Việc tồn đọng
 

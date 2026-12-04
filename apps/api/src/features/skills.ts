@@ -17,6 +17,7 @@ import { skillsCacheKey } from '../services/cache-key.js';
 import { setQuotaHeaders } from '../services/quota.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
 import type { FeatureDeps } from './deps.js';
+import { checkChargedResponse, checkResponse } from './respond.js';
 
 const GROUPS = ['professional', 'tools', 'soft'] as const;
 
@@ -152,16 +153,15 @@ export function skillsHandler(deps: FeatureDeps): RequestHandler {
       setQuotaHeaders(res, deps.quotaLimit, await deps.quota.remaining(userId));
       // Khóa cache có model, nên kết quả trong cache luôn do đúng model này tạo ra
       setModelHeaders(res, modelId, null);
+      const payload = checkResponse(SkillsResponseSchema, {
+        requestId,
+        ...filterForUser(cached.data, input),
+        cached: true,
+        model: modelId,
+        fallbackFrom: null,
+      });
       await recordAiRequest(res, deps, { status: 'cache_hit' });
-      res.json(
-        SkillsResponseSchema.parse({
-          requestId,
-          ...filterForUser(cached.data, input),
-          cached: true,
-          model: modelId,
-          fallbackFrom: null,
-        }),
-      );
+      res.json(payload);
       return;
     }
 
@@ -195,6 +195,13 @@ export function skillsHandler(deps: FeatureDeps): RequestHandler {
       result: suggestions,
       promptVersion: PROMPT_VERSION,
     });
+    const payload = await checkChargedResponse(deps, reservation, SkillsResponseSchema, {
+      requestId,
+      ...filterForUser(suggestions, input),
+      cached: false,
+      model: result.modelId,
+      fallbackFrom: result.fallbackFrom,
+    });
     await recordAiRequest(res, deps, {
       status: 'success',
       usage: result.usage,
@@ -203,14 +210,6 @@ export function skillsHandler(deps: FeatureDeps): RequestHandler {
       fallbackFrom: result.fallbackFrom,
     });
     setModelHeaders(res, result.modelId, result.fallbackFrom);
-    res.json(
-      SkillsResponseSchema.parse({
-        requestId,
-        ...filterForUser(suggestions, input),
-        cached: false,
-        model: result.modelId,
-        fallbackFrom: result.fallbackFrom,
-      }),
-    );
+    res.json(payload);
   };
 }

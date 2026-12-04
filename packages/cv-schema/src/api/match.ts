@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CvSchema } from '../cv.js';
+import { YEARS_BUCKETS } from '../experience.js';
 import { FallbackFromSchema, ModelUsedSchema, RequestIdSchema } from './common.js';
 
 /*
@@ -160,8 +161,22 @@ export const MatchResultSchema = z
     score: z.number().int().min(0).max(100).nullable(),
     groups: z.array(MatchGroupSchema),
     keywords: z.array(MatchKeywordSchema),
-    /** Số năm kinh nghiệm của CV dùng để so (ghi trong mục tiêu, từ định hướng, hoặc cộng các kinh nghiệm). */
+    /**
+     * Số năm kinh nghiệm cụ thể của CV dùng để so: số ghi trong mục tiêu, hoặc cộng từ ngày làm việc.
+     * null khi CV chỉ có khoảng tự chọn ở định hướng (xem `cvYearsRange`) hoặc chưa rõ.
+     */
     cvYears: z.number().min(0).nullable(),
+    /**
+     * Khoảng năm tự chọn ở định hướng ("3–5 năm": min 3, max 5; "Trên 10 năm": max null), khi CV
+     * không ghi số cụ thể. Tỉ lệ nhóm kinh nghiệm tính theo `min`.
+     */
+    cvYearsRange: z
+      .object({
+        bucket: z.enum(YEARS_BUCKETS),
+        min: z.number().min(0),
+        max: z.number().min(0).nullable(),
+      })
+      .nullable(),
   })
   .meta({ id: 'MatchResult' });
 export type MatchResult = z.output<typeof MatchResultSchema>;

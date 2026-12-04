@@ -1,10 +1,12 @@
 import {
   FLUENCY_LABELS,
+  yearsBucket,
   type CvCompact,
   type Language,
   type SummaryTone,
 } from '@cv-assist/cv-schema';
 import { userData } from './shared/data-block.js';
+import { EXPERIENCE_RANGE_RULE, experienceRangeLine } from './shared/experience.js';
 import { NEUTRAL_PERSON_RULE, OUTPUT_LANGUAGE_RULE, buildInstructions } from './shared/rules.js';
 
 const TONE: Record<SummaryTone, string> = {
@@ -23,8 +25,11 @@ export function renderCompactCv(cv: CvCompact): string {
   const lines: string[] = [];
   const { industry, specialization, yearsOfExperience } = cv.target;
   if (industry || specialization) {
-    const years = yearsOfExperience === null ? '' : ` (${yearsOfExperience} years of experience)`;
-    lines.push(`Target field: ${[industry, specialization].filter(Boolean).join(' / ')}${years}`);
+    lines.push(`Target field: ${[industry, specialization].filter(Boolean).join(' / ')}`);
+  }
+  // Nhóm năm chọn ở định hướng: khoảng bằng chữ ("3–5 years"), không phải số đại diện của nhóm (3)
+  if (yearsOfExperience !== null) {
+    lines.push(`Years of experience: ${experienceRangeLine(yearsBucket(yearsOfExperience))}`);
   }
   if (cv.label) lines.push(`Current title: ${cv.label}`);
   if (cv.summary) lines.push(`Current objective (draft): ${cv.summary}`);
@@ -87,6 +92,7 @@ export const summaryPrompt = {
         'Exactly ONE paragraph of 2–4 sentences (50–90 words). No heading, no bullet points, no quotation marks, no markdown.',
         'Start with the role and years of experience if known, then 2–3 key strengths taken from the CV, then what the candidate wants to contribute next.',
         'Use only facts from <user_data>. Never invent employers, achievements, tools or numbers; if a sentence needs a number that is not given, use a square-bracket placeholder.',
+        `Years of experience: a specific number only if the candidate wrote it in <user_data> (for example in the current objective). ${EXPERIENCE_RANGE_RULE}`,
         NEUTRAL_PERSON_RULE,
         'Mention a degree or school only if it is listed under Education in <user_data>, with the same wording.',
         'Do not use first-person pronouns ("Tôi", "Em", "I").',

@@ -179,10 +179,10 @@ function mockJson(prompt: string): unknown {
   }
   // /translate-cv: thêm tiền tố "(EN) " / "(VI) "; tên ngắn (Excel, MISA) giữ nguyên; cố ý đổi con số
   // ở ô đầu tiên có số để thấy code giữ bản gốc của ô đó
-  if (prompt.includes('holds a JSON list of items from one CV')) {
+  if (prompt.includes('holds a JSON object from one CV')) {
     let items: Array<{ id: string; text: string }> = [];
     try {
-      items = JSON.parse(data) as Array<{ id: string; text: string }>;
+      items = (JSON.parse(data) as { items: Array<{ id: string; text: string }> }).items;
     } catch {
       items = [];
     }

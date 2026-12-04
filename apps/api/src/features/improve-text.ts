@@ -5,6 +5,7 @@ import { improveTextPrompt } from '../prompts/index.js';
 import { setQuotaHeaders } from '../services/quota.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
 import type { FeatureDeps } from './deps.js';
+import { checkChargedResponse } from './respond.js';
 
 /** POST /api/cv-ai/improve-text: sửa lỗi, viết chuyên nghiệp hơn, rút gọn, dịch. */
 export function improveTextHandler(deps: FeatureDeps): RequestHandler {
@@ -44,6 +45,12 @@ export function improveTextHandler(deps: FeatureDeps): RequestHandler {
       throw error;
     }
 
+    const payload = await checkChargedResponse(deps, reservation, ImproveTextResponseSchema, {
+      requestId,
+      text,
+      model: result.modelId,
+      fallbackFrom: result.fallbackFrom,
+    });
     await recordAiRequest(res, deps, {
       status: 'success',
       usage: result.usage,
@@ -52,13 +59,6 @@ export function improveTextHandler(deps: FeatureDeps): RequestHandler {
       fallbackFrom: result.fallbackFrom,
     });
     setModelHeaders(res, result.modelId, result.fallbackFrom);
-    res.json(
-      ImproveTextResponseSchema.parse({
-        requestId,
-        text,
-        model: result.modelId,
-        fallbackFrom: result.fallbackFrom,
-      }),
-    );
+    res.json(payload);
   };
 }

@@ -244,12 +244,24 @@ const PRINT_PREVIEW = `document.querySelector('[data-print-preview]')`;
 const PARSE_INPUT = `document.querySelector('[data-parse-file-input]')`;
 const PARSE_DIALOG = `document.querySelector('[data-parse-step]')`;
 
+/**
+ * Cuộn phần tử vào giữa màn hình, trả tâm của nó và cho biết tâm có bị một toast đè lên không
+ * (bấm vào đó thì trúng toast chứ không trúng phần tử).
+ */
+const locate = (expression) =>
+  `(() => { const el = ${expression}; if (!el) return null; el.scrollIntoView({ block: 'center', inline: 'center' }); const r = el.getBoundingClientRect(); const x = r.x + r.width / 2; const y = r.y + r.height / 2; const hit = document.elementFromPoint(x, y); return { x, y, underToast: Boolean(hit && !el.contains(hit) && hit.closest('[data-sonner-toast]')) }; })()`;
+
 /** Bấm bằng sự kiện chuột thật (Radix cần pointer events). */
 async function click(expression, label) {
-  const box = await evaluate(
-    `(() => { const el = ${expression}; if (!el) return null; el.scrollIntoView({ block: 'center', inline: 'center' }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
-  );
+  let box = await evaluate(locate(expression));
   if (!box) throw new Error(`Không thấy: ${label}`);
+  if (box.underToast) {
+    // Toast đè lên chỗ cần bấm: đưa chuột ra khỏi toast (sonner dừng đếm giờ khi chuột nằm trên
+    // toast) rồi chờ toast đóng
+    await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+    await waitFor(`${locate(expression)}?.underToast === false`, `toast thôi che "${label}"`);
+    box = await evaluate(locate(expression));
+  }
   await sleep(80);
   for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
     await s('Input.dispatchMouseEvent', {
@@ -275,6 +287,39 @@ async function settle(expression, timeout = 3000) {
     await sleep(150);
   }
 }
+/** Chờ toast hiện hẳn: nằm trọn trong màn hình và đứng yên (toast trượt vào khi mới hiện). */
+async function waitToast(expression, label) {
+  await waitFor(
+    `(() => { const r = (${expression})?.getBoundingClientRect(); return Boolean(r) && r.top >= 0 && r.bottom <= innerHeight; })()`,
+    label,
+  );
+  await settle(expression);
+}
+/** Mở menu bằng nút kích hoạt, rồi kiểm menu đã thật sự mở: nút báo aria-expanded và có mục `item`. */
+async function openMenu(trigger, label, item) {
+  await click(trigger, label);
+  await waitFor(
+    `(${trigger})?.getAttribute('aria-expanded') === 'true' && Boolean(${visibleByText('[role="menuitem"]', item)})`,
+    `${label}: menu đã mở, có "${item}"`,
+  );
+}
+/**
+ * Toast đang hiện và các nút trên thanh công cụ (⋯, Kiểm tra CV, Lưu bản nháp, Xuất PDF) ở đầu trang:
+ * nút nào bị toast đè (bấm vào giữa nút thì trúng toast).
+ */
+const toolbarUnderToast = () =>
+  evaluate(`(() => {
+    window.scrollTo(0, 0);
+    const byText = (t) => [...document.querySelectorAll('button')].find((b) => b.offsetParent !== null && b.textContent.includes(t));
+    const buttons = [document.querySelector('button[aria-label="Thêm tùy chọn"]'), document.querySelector('[data-review-open]'), byText('Lưu bản nháp'), byText('Xuất PDF')].filter(Boolean);
+    const covered = buttons.filter((b) => { const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return Boolean(hit && !b.contains(hit) && hit.closest('[data-sonner-toast]')); });
+    return {
+      toasts: document.querySelectorAll('[data-sonner-toast][data-visible="true"]').length,
+      position: document.querySelector('[data-sonner-toaster]')?.dataset.yPosition ?? '',
+      buttons: buttons.length,
+      covered: covered.map((b) => b.getAttribute('aria-label') ?? b.textContent.trim()),
+    };
+  })()`);
 /** Nhấn một phím (ví dụ Escape) như bàn phím thật. */
 async function press(key) {
   for (const type of ['keyDown', 'keyUp']) {
@@ -496,8 +541,7 @@ try {
 
   step('3. Menu "Cải thiện" → Viết chuyên nghiệp hơn → Dùng → Hoàn tác');
   await type(fieldByLabel('Họ và tên'), 'Nguyễn Văn Giả', 'Họ và tên');
-  await click(visibleByText('button', 'Cải thiện'), 'Cải thiện');
-  await waitFor(visibleByText('[role="menuitem"]', 'Viết chuyên nghiệp hơn'), 'menu Cải thiện');
+  await openMenu(visibleByText('button', 'Cải thiện'), 'Cải thiện', 'Viết chuyên nghiệp hơn');
   // Đóng bằng Esc: focus trở về nút "Cải thiện"; mở lại khi nút còn giữ focus là lúc Chrome báo
   // "Blocked aria-hidden on an element because its descendant retained focus" nếu menu là modal
   await press('Escape');
@@ -506,8 +550,11 @@ try {
     'Esc đóng menu, focus về nút "Cải thiện"',
   );
   const warningsBefore = consoleWarnings.length;
-  await click(visibleByText('button', 'Cải thiện'), 'Cải thiện (mở lại khi nút đang giữ focus)');
-  await waitFor(visibleByText('[role="menuitem"]', 'Viết chuyên nghiệp hơn'), 'menu Cải thiện');
+  await openMenu(
+    visibleByText('button', 'Cải thiện'),
+    'Cải thiện (mở lại khi nút đang giữ focus)',
+    'Viết chuyên nghiệp hơn',
+  );
   await sleep(300);
   check(
     consoleWarnings.length === warningsBefore &&
@@ -691,8 +738,11 @@ try {
   await click(`document.getElementById('tab-personal')`, 'tab Cá nhân');
   const previewBefore = await text(PREVIEW);
   const openParse = async () => {
-    await click(`document.querySelector('button[aria-label="Thêm tùy chọn"]')`, 'menu ⋯');
-    await waitFor(visibleByText('[role="menuitem"]', 'Up CV có sẵn'), 'mục "Up CV có sẵn"');
+    await openMenu(
+      `document.querySelector('button[aria-label="Thêm tùy chọn"]')`,
+      'menu ⋯',
+      'Up CV có sẵn',
+    );
     await click(visibleByText('[role="menuitem"]', 'Up CV có sẵn'), 'Up CV có sẵn');
     await waitFor(`document.querySelector('[data-parse-step="upload"]')`, 'hộp thoại tải CV');
   };
@@ -806,9 +856,8 @@ try {
     'địa chỉ bị giữ lại không được điền (chưa tick "Vẫn dùng")',
   );
   const APPLIED_TOAST = `[...document.querySelectorAll('[data-sonner-toast]')].find((t) => t.textContent.includes('Đã áp dụng dữ liệu từ CV'))`;
-  // Toast trượt vào từ mép trên: chờ nằm yên rồi mới bấm
-  await waitFor(`${APPLIED_TOAST}?.getBoundingClientRect().top >= 0`, 'toast "Đã áp dụng…"');
-  await sleep(400);
+  // Toast trượt vào khi mới hiện: chờ nằm yên rồi mới bấm
+  await waitToast(APPLIED_TOAST, 'toast "Đã áp dụng…"');
   await shot('07d-after-apply');
   await click(
     `[...${APPLIED_TOAST}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Hoàn tác')`,
@@ -1005,8 +1054,7 @@ try {
     `nội dung vẫn tiếng Việt → mục "Nội dung đúng ngôn ngữ CV" không đạt (${scoreVi} → ${scoreEn})`,
   );
   const LANGUAGE_TOAST = visibleByText('[data-sonner-toast]', 'Đã đổi ngôn ngữ CV sang English');
-  await waitFor(`${LANGUAGE_TOAST}?.getBoundingClientRect().top >= 0`, 'toast nằm yên');
-  await sleep(400);
+  await waitToast(LANGUAGE_TOAST, 'toast nằm yên');
   await click(
     `[...${LANGUAGE_TOAST}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Hoàn tác')`,
     'Hoàn tác (toast đổi ngôn ngữ)',
@@ -1115,8 +1163,7 @@ try {
   );
   await shot('12-mobile-skills');
   await click(`document.getElementById('tab-personal')`, 'tab Cá nhân (390px)');
-  await click(visibleByText('button', 'Cải thiện'), 'Cải thiện (390px)');
-  await waitFor(visibleByText('[role="menuitem"]', 'Viết ngắn gọn hơn'), 'menu ở 390px');
+  await openMenu(visibleByText('button', 'Cải thiện'), 'Cải thiện (390px)', 'Viết ngắn gọn hơn');
   await click(visibleByText('[role="menuitem"]', 'Viết ngắn gọn hơn'), 'Viết ngắn gọn hơn');
   await waitFor(visibleByText('button', 'Dùng', true), 'đề xuất ở 390px');
   await shot('13-mobile-improve');
@@ -1142,6 +1189,18 @@ try {
   );
 
   step('10b. Kiểm tra CV ở 390px: nút trên thanh công cụ → tab Xem trước, panel vừa màn hình');
+  await waitToast(
+    visibleByText('[data-sonner-toast]', 'Đã hoàn tác'),
+    'toast "Đã hoàn tác" (390px)',
+  );
+  const mobileToolbar = await toolbarUnderToast();
+  check(
+    mobileToolbar.toasts > 0 &&
+      mobileToolbar.position === 'bottom' &&
+      mobileToolbar.buttons === 4 &&
+      mobileToolbar.covered.length === 0,
+    `390px: toast hiện ở mép dưới, không đè nút nào trên thanh công cụ${mobileToolbar.covered.length ? ` — bị đè: ${mobileToolbar.covered.join(', ')}` : ''}`,
+  );
   await evaluate('window.scrollTo(0, 0)');
   await click(`document.querySelector('[data-review-open]')`, 'Kiểm tra CV (390px)');
   const INLINE_REVIEW = `document.querySelector('[data-review-inline] [data-cv-review]')`;
@@ -1230,16 +1289,20 @@ try {
   await sleep(300);
   const MORE = `document.querySelector('button[aria-label="Thêm tùy chọn"]')`;
   const MATCH = `document.querySelector('[data-match-step]')`;
-  await click(MORE, 'menu ⋯');
-  await waitFor(visibleByText('[role="menuitem"]', 'CV mẫu tiếng Việt'), 'mục CV mẫu tiếng Việt');
+  await openMenu(MORE, 'menu ⋯', 'CV mẫu tiếng Việt');
   await click(visibleByText('[role="menuitem"]', 'CV mẫu tiếng Việt'), 'CV mẫu tiếng Việt');
   await waitFor(fieldByLabel('Họ và tên'), 'trình soạn');
   await waitFor(`${PREVIEW}?.textContent.includes('Nguyễn Minh Anh')`, 'đã nạp CV mẫu');
-  await click(MORE, 'menu ⋯');
-  await waitFor(
-    visibleByText('[role="menuitem"]', 'So với tin tuyển dụng'),
-    'mục "So với tin tuyển dụng"',
+  await waitToast(visibleByText('[data-sonner-toast]', 'Đã nạp CV mẫu'), 'toast "Đã nạp CV mẫu"');
+  const desktopToolbar = await toolbarUnderToast();
+  check(
+    desktopToolbar.toasts > 0 &&
+      desktopToolbar.position === 'bottom' &&
+      desktopToolbar.buttons === 4 &&
+      desktopToolbar.covered.length === 0,
+    `1280px: toast hiện ở mép dưới, không đè nút nào trên thanh công cụ (⋯, Kiểm tra CV, Lưu bản nháp, Xuất PDF)${desktopToolbar.covered.length ? ` — bị đè: ${desktopToolbar.covered.join(', ')}` : ''}`,
   );
+  await openMenu(MORE, 'menu ⋯', 'So với tin tuyển dụng');
   await click(visibleByText('[role="menuitem"]', 'So với tin tuyển dụng'), 'So với tin tuyển dụng');
   await waitFor(`document.querySelector('[data-match-step="paste"]')`, 'hộp thoại dán tin');
   const MATCH_INPUT = `document.querySelector('[data-match-input]')`;
@@ -1368,8 +1431,7 @@ try {
     true,
   );
   await waitFor(BACK_TO_MATCH, 'toast "Xem lại kết quả so khớp"');
-  await waitFor(`${BACK_TO_MATCH}?.getBoundingClientRect().top >= 0`, 'toast nằm yên');
-  await sleep(400);
+  await waitToast(BACK_TO_MATCH, 'toast nằm yên');
   await click(BACK_TO_MATCH, 'Xem lại kết quả so khớp');
   await waitFor(`document.querySelector('[data-match-step="result"]')`, 'mở lại kết quả');
   check(
@@ -1422,9 +1484,7 @@ try {
     ),
     'toast đổi ngôn ngữ (nội dung còn tiếng Việt): có "Dịch toàn bộ CV bằng AI" và "Hoàn tác"',
   );
-  await waitFor(`${TRANSLATE_TOAST_BUTTON}?.getBoundingClientRect().top >= 0`, 'toast nằm yên');
-  await sleep(400);
-  await settle(TRANSLATE_TOAST_BUTTON);
+  await waitToast(TRANSLATE_TOAST_BUTTON, 'toast nằm yên');
   await click(TRANSLATE_TOAST_BUTTON, 'Dịch toàn bộ CV bằng AI (toast)');
   await waitFor(`document.querySelector('[data-translate-step="confirm"]')`, 'hộp thoại dịch');
   const translateCount = await text(`document.querySelector('[data-translate-count]')`);
@@ -1479,8 +1539,7 @@ try {
       previewTranslated.includes('Lập trình viên Frontend với 3 năm'),
     'đã áp dụng: kinh nghiệm được dịch; mục Kỹ năng (đã Bỏ) và mục tiêu (giữ bản gốc) không đổi',
   );
-  await waitFor(`${TRANSLATED_TOAST}?.getBoundingClientRect().top >= 0`, 'toast nằm yên');
-  await sleep(400);
+  await waitToast(TRANSLATED_TOAST, 'toast nằm yên');
   await click(
     `[...${TRANSLATED_TOAST}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Hoàn tác')`,
     'Hoàn tác (toast đã dịch)',
@@ -1543,6 +1602,15 @@ try {
         'noindex',
       ),
     'chưa nhập mật khẩu: chỉ có form, không có số liệu; trang không cho máy tìm kiếm lập chỉ mục',
+  );
+  const adminHeaders = await evaluate(
+    `fetch('/admin/ai').then((r) => ({ csp: r.headers.get('content-security-policy') ?? '', frame: r.headers.get('x-frame-options') }))`,
+  );
+  check(
+    adminHeaders.csp.includes("default-src 'self'") &&
+      adminHeaders.csp.includes("frame-ancestors 'none'") &&
+      adminHeaders.frame === 'DENY',
+    "trang có CSP (default-src 'self', frame-ancestors 'none') và X-Frame-Options: DENY; trang vẫn chạy (không có lỗi CSP trong console)",
   );
   await type(`document.getElementById('admin-password')`, 'sai-mat-khau-123', 'Mật khẩu (sai)');
   await click(visibleByText('button', 'Vào trang thống kê'), 'Vào trang thống kê');

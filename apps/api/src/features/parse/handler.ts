@@ -15,6 +15,7 @@ import type { FeatureDeps } from '../deps.js';
 import { extractDocument } from './extract.js';
 import { requireSupportedFile } from './file-type.js';
 import { buildParsedCv } from './postprocess.js';
+import { checkChargedResponse } from '../respond.js';
 
 /*
  * POST /api/cv-ai/parse (multipart): file (≤ 5 MB) + consent=true.
@@ -128,6 +129,20 @@ export function parseHandler(deps: FeatureDeps): RequestHandler {
         withheldFields: parsed.stats.withheldFields,
         warnings: parsed.warnings.length,
       });
+      const payload = await checkChargedResponse(deps, reservation, ParseResponseSchema, {
+        requestId,
+        cv: parsed.cv,
+        detectedLanguage: parsed.detectedLanguage,
+        warnings: parsed.warnings,
+        uncertainFields: parsed.uncertainFields,
+        source: {
+          kind: document.kind,
+          pages: document.pages,
+          hasTextLayer: document.hasTextLayer,
+        },
+        model: result.modelId,
+        fallbackFrom: result.fallbackFrom,
+      });
       await recordAiRequest(res, deps, {
         status: 'success',
         usage: result.usage,
@@ -136,22 +151,7 @@ export function parseHandler(deps: FeatureDeps): RequestHandler {
         fallbackFrom: result.fallbackFrom,
       });
       setModelHeaders(res, result.modelId, result.fallbackFrom);
-      res.json(
-        ParseResponseSchema.parse({
-          requestId,
-          cv: parsed.cv,
-          detectedLanguage: parsed.detectedLanguage,
-          warnings: parsed.warnings,
-          uncertainFields: parsed.uncertainFields,
-          source: {
-            kind: document.kind,
-            pages: document.pages,
-            hasTextLayer: document.hasTextLayer,
-          },
-          model: result.modelId,
-          fallbackFrom: result.fallbackFrom,
-        }),
-      );
+      res.json(payload);
     } finally {
       // Xóa trắng nội dung file trong bộ nhớ ngay khi xong (kể cả khi lỗi)
       buffer.fill(0);

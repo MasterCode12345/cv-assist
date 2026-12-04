@@ -1,14 +1,18 @@
 import { readFileSync } from 'node:fs';
-import { ErrorResponseSchema, HEADERS, MatchResponseSchema, matchCv } from '@cv-assist/cv-schema';
+import {
+  ErrorResponseSchema,
+  HEADERS,
+  MatchResponseSchema,
+  matchCv,
+  toCompactCv,
+  type Cv,
+  type CvExperience,
+} from '@cv-assist/cv-schema';
 import { SAMPLE_CV_VI } from '@cv-assist/cv-schema/samples';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  checkMatchSummary,
-  cleanRequirements,
-  resolveJob,
-  summaryYears,
-} from '../../src/features/match.js';
+import { checkMatchSummary, cleanRequirements, resolveJob } from '../../src/features/match.js';
 import type { MatchRequirementsLlmOutput } from '../../src/prompts/index.js';
+import { summaryExperience } from '../../src/services/summary-guard.js';
 import { createAiTestContext, postJson, withServer } from '../helpers/app.js';
 import {
   MODEL_IDS,
@@ -132,7 +136,8 @@ describe('checkMatchSummary', () => {
   const requirements = cleanRequirements(FRONTEND_EXTRACTION, FRONTEND_JOB).requirements;
   const result = matchCv(SAMPLE_CV_VI, requirements);
   const sources = [SAMPLE_CV_VI.basics.summary, ...SAMPLE_CV_VI.work[0]!.highlights];
-  const context = { cv: SAMPLE_CV_VI, sources, result, requirements, years: null };
+  const context = { cv: SAMPLE_CV_VI, sources, result, requirements, experience: null };
+  const exact = (years: number): CvExperience => ({ kind: 'years', years, source: 'summary' });
 
   it('nhắc kỹ năng CV chưa có (kể cả do câu chèn lệnh) thì bỏ cả câu', () => {
     expect(checkMatchSummary(`${GOOD_SUMMARY} Thành thạo Kubernetes và GraphQL.`, context)).toEqual(
@@ -145,7 +150,7 @@ describe('checkMatchSummary', () => {
       'Lập trình viên Frontend với 7 năm kinh nghiệm React và TypeScript, từng làm 40 dự án.',
       context,
     );
-    expect(numbers).toMatchObject({ ok: true, replacedNumbers: 2, fixedYears: 0 });
+    expect(numbers).toMatchObject({ ok: true, replacedNumbers: 1, fixedYears: 1 });
     expect(numbers.ok && numbers.text).toContain('[X] năm');
     expect(numbers.ok && numbers.text).toContain('[X] dự án');
     expect(
@@ -158,7 +163,7 @@ describe('checkMatchSummary', () => {
   });
 
   it('số năm kinh nghiệm luôn là số của CV (kể cả khi CV chỉ có ngày làm việc); "và… và…" được gộp', () => {
-    const withYears = { ...context, years: 3 };
+    const withYears = { ...context, experience: exact(3) };
     // Model viết sai số năm và nối "và … và …": code sửa, không để [X]
     const fixed = checkMatchSummary(
       'Lập trình viên Frontend với 5 năm kinh nghiệm làm việc với React và TypeScript và Next.js, mong muốn đóng góp cho [tên công ty].',
@@ -167,14 +172,14 @@ describe('checkMatchSummary', () => {
     expect(fixed).toEqual({
       ok: true,
       text: 'Lập trình viên Frontend với 3 năm kinh nghiệm làm việc với React, TypeScript và Next.js, mong muốn đóng góp cho [tên công ty].',
-      replacedNumbers: 1,
+      replacedNumbers: 0,
       fixedYears: 1,
       fixedConjunctions: 1,
     });
     // Số năm không xuất hiện trong chữ của CV (chỉ tính từ ngày làm việc) vẫn được giữ, không thành [X]
     const fromDates = checkMatchSummary(
       'Lập trình viên Frontend có 4 năm kinh nghiệm với React, TypeScript.',
-      { ...context, years: 4, sources: [SAMPLE_CV_VI.work[0]!.highlights[0]!] },
+      { ...context, experience: exact(4), sources: [SAMPLE_CV_VI.work[0]!.highlights[0]!] },
     );
     expect(fromDates).toMatchObject({ ok: true, replacedNumbers: 0, fixedYears: 0 });
     expect(fromDates.ok && fromDates.text).toContain('4 năm kinh nghiệm');
@@ -187,12 +192,17 @@ describe('checkMatchSummary', () => {
   it('cụm số năm sau câu đầu: giữ nếu CV có ghi "N năm", không thì [X] (không đổi thành tổng)', () => {
     const lead = { ...SAMPLE_CV_VI.work[0]!, highlights: ['Dẫn dắt nhóm 4 người trong 2 năm.'] };
     const cv = { ...SAMPLE_CV_VI, work: [lead, SAMPLE_CV_VI.work[1]!] };
-    const withLead = { ...context, cv, years: 3, sources: [...sources, lead.highlights[0]!] };
+    const withLead = {
+      ...context,
+      cv,
+      experience: exact(3),
+      sources: [...sources, lead.highlights[0]!],
+    };
     const text =
       'Lập trình viên Frontend với 3 năm kinh nghiệm React, trong đó 2 năm kinh nghiệm dẫn dắt nhóm.';
     expect(checkMatchSummary(text, withLead)).toMatchObject({ ok: true, text, fixedYears: 0 });
     // CV mẫu có số 2 ("2 thực tập sinh") nhưng không có "2 năm": không được tự nhận 2 hay 3 năm dẫn dắt
-    expect(checkMatchSummary(text, { ...context, years: 3 })).toMatchObject({
+    expect(checkMatchSummary(text, { ...context, experience: exact(3) })).toMatchObject({
       ok: true,
       text: 'Lập trình viên Frontend với 3 năm kinh nghiệm React, trong đó [X] năm kinh nghiệm dẫn dắt nhóm.',
       fixedYears: 1,
@@ -200,46 +210,68 @@ describe('checkMatchSummary', () => {
   });
 });
 
-describe('summaryYears', () => {
+describe('summaryExperience (cùng nguồn với hộp thoại so khớp)', () => {
   // Mục tiêu không ghi số năm, không có định hướng: chỉ còn ngày làm việc
-  const noStated = {
+  const noStated: Cv = {
     ...SAMPLE_CV_VI,
     target: { ...SAMPLE_CV_VI.target, yearsOfExperience: null },
     basics: { ...SAMPLE_CV_VI.basics, summary: 'Lập trình viên Frontend thích làm sản phẩm.' },
   };
-  const withTarget = (years: number) => ({
+  const withTarget = (years: number): Cv => ({
     ...noStated,
     target: { ...noStated.target, yearsOfExperience: years },
   });
 
   it('ưu tiên số năm CV ghi trong mục tiêu, hơn định hướng và ngày làm việc', () => {
     // CV mẫu ghi "3 năm kinh nghiệm"; ngày làm việc cộng lại (tới 2026-12) là 5,5 năm
-    expect(summaryYears(SAMPLE_CV_VI, new Date('2026-12-04'))).toBe(3);
-    const noTarget = {
-      ...SAMPLE_CV_VI,
-      target: { ...SAMPLE_CV_VI.target, yearsOfExperience: null },
-    };
-    expect(summaryYears(noTarget, new Date('2026-12-04'))).toBe(3);
+    expect(summaryExperience(SAMPLE_CV_VI, new Date('2026-12-04'))).toEqual({
+      kind: 'years',
+      years: 3,
+      source: 'summary',
+    });
     const en = {
       ...SAMPLE_CV_VI,
       basics: { ...SAMPLE_CV_VI.basics, summary: 'Analyst with 5+ years of experience.' },
     };
-    expect(summaryYears(en)).toBe(5);
+    expect(summaryExperience(en)).toMatchObject({ kind: 'years', years: 5 });
   });
 
-  it('giống số hộp thoại so khớp hiển thị (matchCv.cvYears)', () => {
+  it('giống hộp thoại so khớp (matchCv.cvYears / cvYearsRange)', () => {
     const job = cleanRequirements(FRONTEND_EXTRACTION, FRONTEND_JOB).requirements;
     const now = new Date('2026-12-04');
-    for (const cv of [SAMPLE_CV_VI, noStated, withTarget(3)]) {
-      expect(summaryYears(cv, now)).toBe(matchCv(cv, job, { now }).cvYears);
+    for (const cv of [SAMPLE_CV_VI, noStated, withTarget(3), withTarget(11)]) {
+      const experience = summaryExperience(cv, now);
+      const match = matchCv(cv, job, { now });
+      expect(match.cvYears).toBe(experience?.kind === 'years' ? experience.years : null);
+      expect(match.cvYearsRange?.bucket ?? null).toBe(
+        experience?.kind === 'range' ? experience.bucket : null,
+      );
     }
   });
 
-  it('không ghi trong mục tiêu: số tự khai ở định hướng, rồi ngày làm việc; dưới 1 năm thì không nêu', () => {
-    expect(summaryYears(withTarget(3), new Date('2023-09-15'))).toBe(3);
-    expect(summaryYears(noStated, new Date('2023-09-15'))).toBe(2.5);
+  it('định hướng là một khoảng, không phải số đại diện: "3–5 năm" không thành 3', () => {
+    expect(summaryExperience(withTarget(3), new Date('2023-09-15'))).toEqual({
+      kind: 'range',
+      bucket: '3-5',
+    });
+    // "Trên 10 năm" (lưu là 11): khoảng "trên 10 năm", không bao giờ là "11 năm"
+    expect(summaryExperience(withTarget(11))).toEqual({ kind: 'range', bucket: '10+' });
+    // Người dùng tự viết số trong mục tiêu thì dùng số đó
+    const stated = {
+      ...withTarget(11),
+      basics: { ...noStated.basics, summary: 'Kỹ sư phần mềm với 12 năm kinh nghiệm.' },
+    };
+    expect(summaryExperience(stated)).toMatchObject({ kind: 'years', years: 12 });
+  });
+
+  it('không có định hướng: cộng từ ngày làm việc; dưới 1 năm, chưa có kinh nghiệm thì không nêu số', () => {
+    expect(summaryExperience(noStated, new Date('2023-09-15'))).toEqual({
+      kind: 'years',
+      years: 2.5,
+      source: 'work',
+    });
     expect(
-      summaryYears(
+      summaryExperience(
         {
           ...noStated,
           work: [{ ...SAMPLE_CV_VI.work[1]!, startDate: '2024-01', endDate: '2024-03' }],
@@ -247,22 +279,98 @@ describe('summaryYears', () => {
         new Date('2024-06-01'),
       ),
     ).toBeNull();
-    expect(summaryYears({ ...noStated, work: [] })).toBeNull();
-    expect(summaryYears({ ...withTarget(0.5), work: [] })).toBeNull();
+    expect(summaryExperience({ ...noStated, work: [] })).toBeNull();
+    // Nhóm "Dưới 1 năm" là khoảng "dưới 1 năm" (v0.1.1), để câu viết "dưới 1 năm kinh nghiệm" không
+    // bị đổi thành "dưới [X] năm"
+    expect(summaryExperience({ ...withTarget(0.5), work: [] })).toEqual({
+      kind: 'range',
+      bucket: 'lt1',
+    });
+    expect(summaryExperience(withTarget(0))).toBeNull();
   });
 
-  it('nhóm "Trên 10 năm" (lưu là 11) không thành "11 năm kinh nghiệm"', () => {
-    expect(summaryYears(withTarget(11), new Date('2023-09-15'))).toBeNull();
-    // Người dùng tự viết số trong mục tiêu thì dùng số đó
-    const stated = {
-      ...withTarget(11),
-      basics: { ...noStated.basics, summary: 'Kỹ sư phần mềm với 12 năm kinh nghiệm.' },
-    };
-    expect(summaryYears(stated)).toBe(12);
+  it('CV rút gọn của /summary cho cùng kết quả với CV đầy đủ', () => {
+    const now = new Date('2026-12-04');
+    for (const cv of [SAMPLE_CV_VI, noStated, withTarget(3), withTarget(11), withTarget(0.5)]) {
+      expect(summaryExperience(toCompactCv(cv), now)).toEqual(summaryExperience(cv, now));
+    }
+  });
+});
+
+describe('checkMatchSummary với CV chỉ có khoảng năm', () => {
+  const cv: Cv = {
+    ...SAMPLE_CV_VI,
+    target: { ...SAMPLE_CV_VI.target, yearsOfExperience: 3 },
+    basics: {
+      ...SAMPLE_CV_VI.basics,
+      summary: 'Lập trình viên Frontend xây dựng ứng dụng web bằng React và TypeScript.',
+    },
+  };
+  const requirements = cleanRequirements(FRONTEND_EXTRACTION, FRONTEND_JOB).requirements;
+  const context = {
+    cv,
+    sources: [cv.basics.summary, ...cv.work[0]!.highlights],
+    result: matchCv(cv, requirements),
+    requirements,
+    experience: summaryExperience(cv),
+  };
+
+  it('số cụ thể trong khoảng (kể cả cận dưới 3) thành đúng khoảng "3–5 năm"; khoảng viết đúng thì giữ', () => {
+    for (const written of ['3 năm', '4 năm', '5 năm', '[X] năm']) {
+      expect(
+        checkMatchSummary(
+          `Lập trình viên Frontend với ${written} kinh nghiệm React, từng làm 40 dự án.`,
+          context,
+        ),
+      ).toMatchObject({
+        ok: true,
+        text: 'Lập trình viên Frontend với 3–5 năm kinh nghiệm React, từng làm [X] dự án.',
+      });
+    }
+    const kept = 'Lập trình viên Frontend với 3–5 năm kinh nghiệm React và TypeScript.';
+    expect(checkMatchSummary(kept, context)).toMatchObject({
+      ok: true,
+      text: kept,
+      replacedNumbers: 0,
+      fixedYears: 0,
+    });
   });
 });
 
 describe('POST /api/cv-ai/match', () => {
+  it('CV chỉ có khoảng năm: model nhận "3–5 năm" bằng chữ, không nhận số đại diện; gợi ý không chọn số', async () => {
+    const cv: Cv = {
+      ...SAMPLE_CV_VI,
+      target: { ...SAMPLE_CV_VI.target, yearsOfExperience: 3 },
+      basics: {
+        ...SAMPLE_CV_VI.basics,
+        summary: 'Lập trình viên Frontend xây dựng ứng dụng web bằng React và TypeScript.',
+      },
+    };
+    // Model "tự chọn" 3 năm (số đại diện của nhóm) trong mục tiêu
+    const main = matchModel();
+    const { app } = createAiTestContext({ doGenerate: { main } });
+    await withServer(app, async (baseUrl) => {
+      const res = await postJson(baseUrl, '/api/cv-ai/match', { cv, job: { text: FRONTEND_JOB } });
+      expect(res.status).toBe(200);
+      const body = MatchResponseSchema.parse(await res.json());
+      expect(body.match.cvYears).toBeNull();
+      expect(body.match.cvYearsRange).toEqual({ bucket: '3-5', min: 3, max: 5 });
+      const summary = body.suggestions.find((item) => item.id === 'summary');
+      expect(summary?.after).toContain('với 3–5 năm kinh nghiệm');
+      expect(summary?.after).not.toMatch(/(?<![–\d])\d+ năm kinh nghiệm/u);
+    });
+    const summaryPrompt = promptText(main.mock.calls[1]![0]);
+    expect(summaryPrompt).toContain(
+      'Years of experience: 3–5 năm kinh nghiệm (a range chosen by the candidate; the exact number is not known)',
+    );
+    expect(summaryPrompt).toContain(
+      'Years of experience: 3–5 years (a range chosen by the candidate',
+    );
+    expect(summaryPrompt).toContain('Never state one specific number of years');
+    expect(summaryPrompt).not.toMatch(/(?<![–\d])3 (?:năm|years) (?:kinh nghiệm|of experience)/u);
+  });
+
   it('trả yêu cầu đã làm sạch, kết quả so bằng code và tối đa 3 gợi ý; 1 lượt', async () => {
     const main = matchModel();
     const { app, stores, logLines } = createAiTestContext({ doGenerate: { main } });

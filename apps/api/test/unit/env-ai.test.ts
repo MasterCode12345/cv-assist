@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseEnv, providerApiKey } from '../../src/config/env.js';
 
 const BASE = {
+  NODE_ENV: 'development',
   DATABASE_URL: 'postgres://u:p@localhost:5433/db',
   CV_AI_SERVICE_API_KEY: 'k'.repeat(32),
 };

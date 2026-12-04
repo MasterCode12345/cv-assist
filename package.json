@@ -1,6 +1,6 @@
 {
   "name": "cv-assist",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Module AI cho trình tạo CV (service độc lập + bản demo).",

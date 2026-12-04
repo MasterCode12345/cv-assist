@@ -5,6 +5,7 @@ import { AiStatsDashboard } from '@/components/admin/ai-stats';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ADMIN_COOKIE, adminConfig, fetchAdminStats, verifyAdminSession } from '@/lib/server/admin';
+import { adminLoginLimiter } from '@/lib/server/login-limit';
 
 export const metadata: Metadata = {
   title: 'Thống kê AI · cv-assist (bản demo)',
@@ -26,7 +27,14 @@ export default async function AdminAiPage({ searchParams }: PageProps<'/admin/ai
   const query = await searchParams;
   const session = (await cookies()).get(ADMIN_COOKIE)?.value;
   if (!verifyAdminSession(session, config)) {
-    return <AdminLogin error={first(query.loi) === '1'} />;
+    const lockedMs = adminLoginLimiter.blockedFor();
+    const error =
+      lockedMs > 0
+        ? `Nhập sai quá nhiều lần. Thử lại sau ${Math.ceil(lockedMs / 60_000)} phút.`
+        : first(query.loi) === '1'
+          ? 'Mật khẩu không đúng.'
+          : null;
+    return <AdminLogin error={error} />;
   }
 
   const filters = {
@@ -39,7 +47,7 @@ export default async function AdminAiPage({ searchParams }: PageProps<'/admin/ai
   return <AiStatsDashboard filters={filters} result={result} />;
 }
 
-function AdminLogin({ error }: { error: boolean }) {
+function AdminLogin({ error }: { error: string | null }) {
   return (
     <main className="mx-auto max-w-sm px-4 py-16">
       <form
@@ -68,12 +76,12 @@ function AdminLogin({ error }: { error: boolean }) {
             autoComplete="current-password"
             required
             autoFocus
-            aria-invalid={error || undefined}
+            aria-invalid={error ? true : undefined}
             aria-describedby={error ? 'admin-password-error' : undefined}
           />
           {error && (
             <p id="admin-password-error" role="alert" className="text-sm text-destructive">
-              Mật khẩu không đúng.
+              {error}
             </p>
           )}
         </div>

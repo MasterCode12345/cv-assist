@@ -59,8 +59,9 @@ describe('POST /api/cv-ai/draft', () => {
       expect(res.status).toBe(200);
       const body = AiDraftResponseSchema.parse(await res.json());
       expect(body.titles).toEqual(['Kế toán tổng hợp', 'Chuyên viên kế toán', 'Kế toán viên']);
+      // Người dùng chọn "3–5 năm" (lưu là 3): "3 năm" là số đại diện, không phải số người dùng ghi
       expect(body.summaries).toEqual([
-        'Kế toán tổng hợp với 3 năm kinh nghiệm, từng xử lý [X] hóa đơn mỗi tháng.',
+        'Kế toán tổng hợp với 3–5 năm kinh nghiệm, từng xử lý [X] hóa đơn mỗi tháng.',
         'Kế toán cẩn thận, mong muốn phát triển tại [tên công ty].',
       ]);
       expect(body.skills.professional).toEqual(['Lập báo cáo tài chính', 'Kê khai thuế']);
@@ -69,7 +70,11 @@ describe('POST /api/cv-ai/draft', () => {
     });
     const prompt = promptText(main.mock.calls[0]![0]);
     expect(prompt).toContain('applicant tracking systems'); // giọng văn theo mẫu ATS
-    expect(prompt).toContain('Experience: 3 years');
+    expect(prompt).toContain(
+      'Years of experience: 3–5 years (a range chosen by the candidate; the exact number is not known)',
+    );
+    expect(prompt).not.toMatch(/\b3 years\b/);
+    expect(prompt).toContain('never state one specific number of years');
     expect(stores.data.requests[0]).toMatchObject({ feature: 'draft', status: 'success' });
   });
 
@@ -100,8 +105,8 @@ describe('POST /api/cv-ai/draft', () => {
     });
   });
 
-  it('model đóng ngoặc chính số năm người dùng đã cho ("[2] năm") → bỏ ngoặc, không thành placeholder', async () => {
-    // Lặp lại đúng kết quả smoke thật 2026-12-03 với gemini-3.5-flash-lite
+  it('model đóng ngoặc số đại diện ("[2] năm") → đúng khoảng người dùng chọn ("1–2 năm"), không thành placeholder', async () => {
+    // Lặp lại kết quả smoke thật 2026-12-03 với gemini-3.5-flash-lite (khi đó prompt nhận "2 years")
     const main = vi.fn<DoGenerate>(async () =>
       jsonResult({
         ...DRAFT_OUTPUT,
@@ -118,7 +123,7 @@ describe('POST /api/cv-ai/draft', () => {
         ).json(),
       );
       expect(body.summaries[0]).toBe(
-        'Nhân sự Digital Marketing với 2 năm kinh nghiệm, mong muốn làm tại [tên công ty].',
+        'Nhân sự Digital Marketing với 1–2 năm kinh nghiệm, mong muốn làm tại [tên công ty].',
       );
     });
   });
@@ -155,7 +160,7 @@ describe('POST /api/cv-ai/draft', () => {
         ).json(),
       );
       expect(body.summaries).toEqual([
-        'Nhân sự Digital Marketing với 2 năm kinh nghiệm triển khai quảng cáo đa kênh.',
+        'Nhân sự Digital Marketing với 1–2 năm kinh nghiệm triển khai quảng cáo đa kênh.',
       ]);
       expect(body.skills.soft).toEqual([
         'Giải quyết vấn đề',
@@ -204,12 +209,75 @@ describe('POST /api/cv-ai/draft', () => {
         ).json(),
       );
       expect(body.summaries).toEqual([
-        'Nhân sự Digital Marketing với 2 năm kinh nghiệm, mong muốn đóng góp cho doanh nghiệp.',
+        'Nhân sự Digital Marketing với 1–2 năm kinh nghiệm, mong muốn đóng góp cho doanh nghiệp.',
       ]);
     });
     const prompt = promptText(main.mock.calls[0]![0]);
     expect(prompt).toContain('"agency"');
     expect(prompt).toContain('"doanh nghiệp FDI"');
+  });
+
+  it('khoảng năm (D8): số cụ thể người dùng chưa ghi → đúng khoảng (cụm đầu) hoặc [X]; log chỉ có số đếm', async () => {
+    const main = vi.fn<DoGenerate>(async () =>
+      jsonResult({
+        ...DRAFT_OUTPUT,
+        summaries: [
+          'Kế toán tổng hợp với 5 năm kinh nghiệm, trong đó 2 năm kinh nghiệm làm kế toán thuế.',
+          'Kế toán viên với 3-5 năm kinh nghiệm lập báo cáo tài chính.',
+          'Kế toán viên với [X] năm kinh nghiệm, mong muốn phát triển tại [tên công ty].',
+        ],
+      }),
+    );
+    const { app, logLines } = createAiTestContext({ doGenerate: { main } });
+    await withServer(app, async (baseUrl) => {
+      const body = AiDraftResponseSchema.parse(
+        await (await postJson(baseUrl, '/api/cv-ai/draft', DRAFT_REQUEST)).json(),
+      );
+      expect(body.summaries).toEqual([
+        'Kế toán tổng hợp với 3–5 năm kinh nghiệm, trong đó [X] năm kinh nghiệm làm kế toán thuế.',
+        'Kế toán viên với 3–5 năm kinh nghiệm lập báo cáo tài chính.',
+        'Kế toán viên với 3–5 năm kinh nghiệm, mong muốn phát triển tại [tên công ty].',
+      ]);
+    });
+    const events = logLines.map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(events.find((e) => e.event === 'cv_ai_output_cleaned')).toMatchObject({
+      feature: 'draft',
+      fixedYears: 3,
+    });
+    expect(logLines.join('\n')).not.toContain('Kế toán tổng hợp với');
+  });
+
+  it('khoảng năm (D8): "Trên 10 năm" không thành "11 năm"; tiếng Anh; chưa có kinh nghiệm thì không điền số', async () => {
+    const draft = async (body: Record<string, unknown>, summaries: string[]) => {
+      const main = vi.fn<DoGenerate>(async () => jsonResult({ ...DRAFT_OUTPUT, summaries }));
+      const { app } = createAiTestContext({ doGenerate: { main } });
+      let result: string[] = [];
+      await withServer(app, async (baseUrl) => {
+        result = AiDraftResponseSchema.parse(
+          await (await postJson(baseUrl, '/api/cv-ai/draft', { ...DRAFT_REQUEST, ...body })).json(),
+        ).summaries;
+      });
+      return { summaries: result, prompt: promptText(main.mock.calls[0]![0]) };
+    };
+    const senior = await draft({ yearsOfExperience: 11 }, [
+      'Kế toán trưởng với 11 năm kinh nghiệm.',
+    ]);
+    expect(senior.summaries).toEqual(['Kế toán trưởng với trên 10 năm kinh nghiệm.']);
+    expect(senior.prompt).toContain('Years of experience: more than 10 years (a range');
+    expect(senior.prompt).not.toContain('11');
+
+    const english = await draft({ language: 'en' }, [
+      'Accountant with 4 years of experience in tax reporting.',
+    ]);
+    expect(english.summaries).toEqual([
+      'Accountant with 3–5 years of experience in tax reporting.',
+    ]);
+
+    const fresh = await draft({ yearsOfExperience: 0 }, [
+      'Kế toán mới ra trường với 1 năm kinh nghiệm thực tập.',
+    ]);
+    expect(fresh.summaries).toEqual(['Kế toán mới ra trường với [X] năm kinh nghiệm thực tập.']);
+    expect(fresh.prompt).toContain('Years of experience: none yet (student or fresh graduate)');
   });
 
   it('mọi phương án mục tiêu đều tự thêm bằng cấp → 502 AI_OUTPUT_INVALID, hoàn lượt', async () => {
@@ -491,9 +559,78 @@ describe('POST /api/cv-ai/summary (stream)', () => {
     });
   });
 
+  it('khoảng năm (D8): prompt nhận khoảng bằng chữ; số năm cụ thể người dùng chưa ghi không bao giờ được gửi', async () => {
+    const cv = {
+      ...SUMMARY_BODY.cv,
+      target: { ...SUMMARY_BODY.cv.target, yearsOfExperience: 3 },
+      summary: 'Lập trình viên Frontend có kinh nghiệm xây dựng ứng dụng web bằng React.',
+    };
+    const main = vi.fn<DoStream>(async () =>
+      textStream([
+        'Lập trình viên Frontend với hơn ',
+        '4 năm kinh',
+        ' nghiệm React và TypeScript. Có ',
+        '7 năm kinh nghiệm làm việc nhóm. Mong muốn ',
+        'đóng góp cho [tên công ty].',
+      ]),
+    );
+    const { app, logLines } = createAiTestContext({ doStream: { main } });
+    await withServer(app, async (baseUrl) => {
+      const events = await readEvents(
+        await postJson(baseUrl, '/api/cv-ai/summary', { ...SUMMARY_BODY, cv }),
+      );
+      const deltas = events
+        .filter((e) => e.type === 'delta')
+        .map((e) => (e as { text: string }).text);
+      expect(deltas.join('')).toBe(
+        'Lập trình viên Frontend với 3–5 năm kinh nghiệm React và TypeScript. Có [X] năm kinh nghiệm làm việc nhóm. Mong muốn đóng góp cho [tên công ty].',
+      );
+      // Chữ đã gửi không sửa được: số sai không bao giờ xuất hiện trong đoạn nào
+      expect(deltas.some((d) => /hơn|4 năm|7 năm/u.test(d))).toBe(false);
+      expect(deltas.length).toBeGreaterThan(1);
+      expect(events.at(-1)).toMatchObject({ type: 'done' });
+    });
+    const prompt = promptText(main.mock.calls[0]![0]);
+    expect(prompt).toContain(
+      'Years of experience: 3–5 years (a range chosen by the candidate; the exact number is not known)',
+    );
+    expect(prompt).not.toContain('3 years of experience');
+    expect(prompt).toContain('never state one specific number of years');
+    const events = logLines.map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(events.find((e) => e.event === 'cv_ai_output_cleaned')).toMatchObject({
+      feature: 'summary',
+      fixedYears: 2,
+    });
+  });
+
+  it('số năm người dùng tự ghi trong CV thì giữ (mục tiêu hiện tại ghi "4 năm")', async () => {
+    const cv = {
+      ...SUMMARY_BODY.cv,
+      target: { ...SUMMARY_BODY.cv.target, yearsOfExperience: 3 },
+      summary: 'Lập trình viên Frontend với 4 năm kinh nghiệm React.',
+    };
+    const main = vi.fn<DoStream>(async () =>
+      textStream(['Lập trình viên Frontend với 4 năm ', 'kinh nghiệm React và Next.js.']),
+    );
+    const { app } = createAiTestContext({ doStream: { main } });
+    await withServer(app, async (baseUrl) => {
+      const events = await readEvents(
+        await postJson(baseUrl, '/api/cv-ai/summary', { ...SUMMARY_BODY, cv }),
+      );
+      expect(
+        events
+          .filter((e) => e.type === 'delta')
+          .map((e) => (e as { text: string }).text)
+          .join(''),
+      ).toBe('Lập trình viên Frontend với 4 năm kinh nghiệm React và Next.js.');
+    });
+  });
+
   it('lỗi GIỮA CHỪNG → sự kiện error AI_INTERRUPTED tiếng Việt, không chuyển model, hoàn lượt', async () => {
     const main = vi.fn<DoStream>(async () =>
-      textStream(['Lập trình viên ', 'Frontend ', 'với'], { errorAfter: 2 }),
+      textStream(['Lập trình viên Frontend ', 'có kinh nghiệm xây dựng ', 'với'], {
+        errorAfter: 2,
+      }),
     );
     const fast = vi.fn<DoStream>(async () => textStream(['không được dùng']));
     const { app, stores } = createAiTestContext({ doStream: { main, fast } });

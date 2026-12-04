@@ -40,7 +40,10 @@ export function collectNumberKeys(texts: readonly string[]): Set<string> {
   return keys;
 }
 
-function guardSegment(segment: string, allowed: Set<string>): { text: string; replaced: number } {
+function guardSegment(
+  segment: string,
+  allowed: ReadonlySet<string>,
+): { text: string; replaced: number } {
   let replaced = 0;
   const text = segment.replace(NUMBER, (match, percent: string | undefined) => {
     const token = percent ? match.slice(0, -percent.length) : match;
@@ -52,7 +55,10 @@ function guardSegment(segment: string, allowed: Set<string>): { text: string; re
 }
 
 /** Ngoặc vuông chỉ chứa một con số: bỏ ngoặc nếu số có trong input, nếu không thì thành placeholder. */
-function guardBracket(bracket: string, allowed: Set<string>): { text: string; replaced: number } {
+function guardBracket(
+  bracket: string,
+  allowed: ReadonlySet<string>,
+): { text: string; replaced: number } {
   const number = BRACKETED_NUMBER.exec(bracket);
   if (!number?.[1]) return { text: bracket, replaced: 0 };
   const percent = number[2];
@@ -65,7 +71,7 @@ function guardBracket(bracket: string, allowed: Set<string>): { text: string; re
 /** Thay các con số không có trong input bằng placeholder. Phần trong [ ] giữ nguyên (xem guardBracket). */
 export function guardNumbers(
   text: string,
-  allowed: Set<string>,
+  allowed: ReadonlySet<string>,
 ): { text: string; replaced: number } {
   let replaced = 0;
   let result = '';

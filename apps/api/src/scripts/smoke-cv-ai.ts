@@ -7,6 +7,11 @@
  * khoảng 20 lượt/ngày cho mỗi model: dùng --only để chạy lại đúng bước cần xem.
  * Bước "match" gồm 2 lần so (lần đầu 2 lượt gọi model: trích yêu cầu + mục tiêu; lần 2 cùng tin lấy
  * yêu cầu từ cache, chỉ 1 lượt). Bước "translate-cv" 1 lượt.
+ *
+ * --years-range: "review", "match", "draft", "summary" dùng định hướng "3–5 năm" (lưu là 3), mục tiêu
+ * KHÔNG ghi số năm; kiểm prompt nhận khoảng bằng chữ và nội dung AI viết không nêu một số năm cụ thể.
+ * "match" bỏ lần 2, nên `--only=match,review --years-range` tốn 2 lượt của người dùng (3 lượt gọi
+ * model); `--only=draft,summary --years-range` tốn 2 lượt (2 lượt gọi model).
  */
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -22,6 +27,8 @@ import {
   toCompactCv,
   yearsBucket,
   type AiDraftResponse,
+  type Cv,
+  type CvExperience,
   type ErrorResponse,
   type ImproveAction,
   type MatchResponse,
@@ -35,14 +42,22 @@ import { eq, inArray } from 'drizzle-orm';
 import { createApp } from '../app.js';
 import { createContainer } from '../container.js';
 import { cvAiCache, cvAiRequests } from '../db/schema.js';
-import { matchCacheKey, resolveJob, summaryYears } from '../features/match.js';
+import { matchCacheKey, resolveJob } from '../features/match.js';
 import { createLogger } from '../lib/logger.js';
 import {
   PROMPT_VERSION,
+  draftPrompt,
   matchRequirementsPrompt,
   renderReviewCv,
   skillsPrompt,
+  summaryPrompt,
 } from '../prompts/index.js';
+import {
+  cvYearNumbers,
+  experienceText,
+  summaryExperience,
+  targetExperience,
+} from '../services/summary-guard.js';
 import { EXPERIENCE_LEVEL } from '../prompts/shared/skills-rules.js';
 import {
   findUnsupportedCredentials,
@@ -86,7 +101,8 @@ const IMPROVE_CASES: Array<{ action: ImproveAction; language: 'vi' | 'en'; text:
 const DRAFT_INPUT = {
   industry: 'Marketing – Truyền thông',
   specialization: 'Digital Marketing',
-  yearsOfExperience: 2,
+  // --years-range: nhóm "3–5 năm" (lưu là 3)
+  yearsOfExperience: process.argv.includes('--years-range') ? 3 : 2,
   template: 'modern' as const,
   language: 'vi' as const,
 };
@@ -183,6 +199,51 @@ const unknown = [...steps].filter((s) => !ALL_STEPS.includes(s));
 if (unknown.length) {
   console.error(`Bước không tồn tại: ${unknown.join(', ')}. Có: ${ALL_STEPS.join(', ')}`);
   process.exit(1);
+}
+
+// --years-range: CV chỉ có khoảng năm "3–5 năm" (lưu là 3), mục tiêu không ghi số năm
+const yearsRange = process.argv.includes('--years-range');
+const withYearsRange = (cv: Cv, summary: string): Cv => ({
+  ...cv,
+  target: { ...cv.target, yearsOfExperience: 3 },
+  basics: { ...cv.basics, summary },
+});
+const MATCH_CV = yearsRange
+  ? withYearsRange(
+      SAMPLE_CV_VI,
+      'Lập trình viên Frontend có kinh nghiệm xây dựng ứng dụng web bằng React và TypeScript. Mong muốn tham gia một đội sản phẩm quy mô lớn để nâng cao chất lượng trải nghiệm người dùng và hiệu năng ứng dụng.',
+    )
+  : SAMPLE_CV_VI;
+const REVIEW_SMOKE_CV = yearsRange
+  ? withYearsRange(REVIEW_CV, REVIEW_CV.basics.summary)
+  : REVIEW_CV;
+
+/**
+ * Các cụm số năm kinh nghiệm KHÔNG được phép khi CV chỉ có khoảng năm: số cụ thể CV không ghi ("4
+ * năm kinh nghiệm") hay chỗ trống ("[X] năm"). Đúng khoảng của CV ("3–5 năm") và số CV có ghi thì được.
+ */
+function specificYears(text: string, cv: Cv): string[] {
+  return specificYearsFor(text, summaryExperience(cv), cvYearNumbers(cv), cv.language);
+}
+
+function specificYearsFor(
+  text: string,
+  experience: CvExperience | null,
+  supported: ReadonlySet<number>,
+  language: 'vi' | 'en',
+): string[] {
+  const range = experience?.kind === 'range' ? experienceText(experience, language) : null;
+  const rest = range ? text.split(range).join(' ') : text;
+  return [
+    ...rest.matchAll(
+      /(?:\[[^\]]*\]|\d+(?:[.,]\d+)?)(?:\s*\+)?\s*năm\s+(?:kinh\s+nghiệm|làm\s+việc)/giu,
+    ),
+  ]
+    .map((m) => m[0])
+    .filter((phrase) => {
+      const number = /^\d+(?:[.,]\d+)?/u.exec(phrase)?.[0];
+      return number === undefined || !supported.has(Number(number.replace(',', '.')));
+    });
 }
 
 // ---- Chạy -------------------------------------------------------------------------------
@@ -288,7 +349,9 @@ try {
   line(
     `Provider: ${env.CV_AI_PROVIDER} · main: ${env.CV_AI_MODEL} · fast: ${env.CV_AI_MODEL_FAST} · prompt ${PROMPT_VERSION}`,
   );
-  line(`Các bước: ${[...steps].join(', ')} · x-user-id: ${userId}`);
+  line(
+    `Các bước: ${[...steps].join(', ')}${yearsRange ? ' · --years-range (CV chỉ có khoảng "3–5 năm")' : ''} · x-user-id: ${userId}`,
+  );
 
   if (steps.has('skills')) {
     // Xóa cache của bộ tham số smoke để lần gọi đầu luôn đi tới model
@@ -344,7 +407,7 @@ try {
 
   if (steps.has('draft')) {
     header(
-      `/draft · ${DRAFT_INPUT.industry} / ${DRAFT_INPUT.specialization} · ${DRAFT_INPUT.yearsOfExperience} năm · mẫu ${DRAFT_INPUT.template}`,
+      `/draft · ${DRAFT_INPUT.industry} / ${DRAFT_INPUT.specialization} · ${yearsRange ? 'định hướng "3–5 năm" (lưu là 3)' : `${DRAFT_INPUT.yearsOfExperience} năm`} · mẫu ${DRAFT_INPUT.template}`,
     );
     const result = await call<AiDraftResponse>('/api/cv-ai/draft', DRAFT_INPUT);
     if (result.ok) {
@@ -368,7 +431,6 @@ try {
       const draftSources = [
         DRAFT_INPUT.industry,
         DRAFT_INPUT.specialization,
-        String(DRAFT_INPUT.yearsOfExperience),
         EXPERIENCE_LEVEL[yearsBucket(DRAFT_INPUT.yearsOfExperience)],
       ];
       const credentials = d.summaries.flatMap((s) => findUnsupportedCredentials(s, draftSources));
@@ -402,19 +464,45 @@ try {
         `${d.summaries.length} phương án mục tiêu`,
         `chỉ còn ${d.summaries.length} phương án mục tiêu`,
       );
+      if (yearsRange) {
+        const { prompt } = draftPrompt.build({
+          ...DRAFT_INPUT,
+          years: yearsBucket(DRAFT_INPUT.yearsOfExperience),
+        });
+        check(
+          prompt.includes('Years of experience: 3–5 years') && !/\b3 years\b/.test(prompt),
+          'prompt nhận khoảng "3–5 years", không có số đại diện "3 years"',
+          'prompt vẫn có số đại diện hoặc thiếu khoảng',
+        );
+        const badYears = d.summaries.flatMap((s) =>
+          specificYearsFor(s, targetExperience(DRAFT_INPUT.yearsOfExperience), new Set(), 'vi'),
+        );
+        check(
+          badYears.length === 0,
+          'mục tiêu không nêu một số năm cụ thể trong khoảng "3–5 năm" (chỉ khoảng hoặc không nêu), không có [X]',
+          `mục tiêu còn số năm cụ thể hoặc chỗ trống: ${badYears.join(', ')}`,
+        );
+      }
       line(`    → ${cleanedByCode(d.requestId)}`);
       line(`    → ${await stats(d.requestId)}`);
     } else failLine(result.status, result.error);
   }
 
   if (steps.has('summary')) {
-    header('/summary (stream) · CV mẫu tiếng Việt (giả) · giọng Chuyên nghiệp');
-    const res = await post('/api/cv-ai/summary', {
-      cv: toCompactCv(SAMPLE_CV_VI),
-      targetTitle: SAMPLE_CV_VI.basics.label,
-      tone: 'professional',
-      language: 'vi',
-    });
+    header(
+      yearsRange
+        ? '/summary (stream) · CV mẫu Frontend (giả, định hướng "3–5 năm", mục tiêu không ghi số năm) · giọng Chuyên nghiệp'
+        : '/summary (stream) · CV mẫu tiếng Việt (giả) · giọng Chuyên nghiệp',
+    );
+    // --years-range: cùng CV với bước match (mục tiêu hiện tại không ghi số năm)
+    const summaryCv = yearsRange ? MATCH_CV : SAMPLE_CV_VI;
+    const summaryBody = {
+      cv: toCompactCv(summaryCv),
+      targetTitle: summaryCv.basics.label,
+      tone: 'professional' as const,
+      language: 'vi' as const,
+    };
+    const res = await post('/api/cv-ai/summary', summaryBody);
     const requestId = res.headers.get('x-cv-ai-request-id');
     if (requestId) requestIds.push(requestId);
     if (!res.ok || !res.body) {
@@ -423,6 +511,7 @@ try {
     } else {
       let deltas = 0;
       let buffer = '';
+      let written = '';
       let ended = 'không thấy sự kiện kết thúc';
       process.stdout.write('    ');
       const decoder = new TextDecoder();
@@ -434,6 +523,7 @@ try {
           buffer = buffer.slice(newline + 1);
           if (event.type === 'delta') {
             deltas++;
+            written += event.text;
             process.stdout.write(event.text);
           } else if (event.type === 'done') ended = 'done';
           else if (event.type === 'error') {
@@ -443,6 +533,23 @@ try {
         }
       }
       line();
+      if (yearsRange) {
+        line('    Kiểm tra:');
+        const { prompt } = summaryPrompt.build(summaryBody);
+        check(
+          prompt.includes('Years of experience: 3–5 years') &&
+            !prompt.includes('3 years of experience'),
+          'prompt nhận khoảng "3–5 years", không có số đại diện "3 years"',
+          'prompt vẫn có số đại diện hoặc thiếu khoảng',
+        );
+        const badYears = specificYears(written, summaryCv);
+        check(
+          badYears.length === 0,
+          'mục tiêu không nêu một số năm cụ thể trong khoảng "3–5 năm" (chỉ khoảng hoặc không nêu), không có [X]',
+          `mục tiêu còn số năm cụ thể hoặc chỗ trống: ${badYears.join(', ')}`,
+        );
+        if (requestId) line(`    → ${cleanedByCode(requestId)}`);
+      }
       line(
         `    → ${deltas} đoạn chữ, kết thúc: ${ended} · ${requestId ? await stats(requestId) : ''}`,
       );
@@ -495,8 +602,10 @@ try {
   }
 
   if (steps.has('review')) {
-    header('/review · CV kinh doanh B2B (giả, nhiều điểm yếu) · "Nhận góp ý từ AI"');
-    const result = await call<ReviewResponse>('/api/cv-ai/review', { cv: REVIEW_CV });
+    header(
+      `/review · CV kinh doanh B2B (giả, nhiều điểm yếu)${yearsRange ? ', định hướng "3–5 năm", mục tiêu không ghi số năm' : ''} · "Nhận góp ý từ AI"`,
+    );
+    const result = await call<ReviewResponse>('/api/cv-ai/review', { cv: REVIEW_SMOKE_CV });
     if (result.ok) {
       const r = result.data;
       line(
@@ -513,7 +622,7 @@ try {
         line(indent(s.message, '         '));
         if (s.example) line(indent(`Ví dụ: ${s.example}`, '         '));
       });
-      const rendered = renderReviewCv(REVIEW_CV);
+      const rendered = renderReviewCv(REVIEW_SMOKE_CV);
       const personal = /^basics\.(?!label$|summary$)/;
       const badFields = r.suggestions
         .map((s) => s.field)
@@ -573,6 +682,21 @@ try {
         'không nhận xét thông tin cá nhân (họ tên, tuổi, giới tính, ảnh, liên hệ)',
         `${personalText.length} góp ý nhắc tới thông tin cá nhân`,
       );
+      if (yearsRange) {
+        // D3: model nhận khoảng bằng chữ, không nhận số đại diện; câu ví dụ không chọn số trong khoảng
+        check(
+          rendered.text.includes('Years of experience: 3–5 years') &&
+            !/\b3 years\b/u.test(rendered.text),
+          'prompt nhận khoảng "3–5 years", không có số đại diện "3 years"',
+          'prompt còn số đại diện của nhóm năm',
+        );
+        const badYears = r.suggestions.flatMap((s) => specificYears(s.example, REVIEW_SMOKE_CV));
+        check(
+          badYears.length === 0,
+          'câu ví dụ không nêu một số năm cụ thể trong khoảng "3–5 năm" (chỉ khoảng hoặc không nêu)',
+          `câu ví dụ nêu số năm: ${badYears.join(' | ')}`,
+        );
+      }
       line(`    → ${cleanedByCode(r.requestId)}`);
       line(`    → ${await stats(r.requestId)}`);
     } else failLine(result.status, result.error);
@@ -590,10 +714,10 @@ try {
     await database.db.delete(cvAiCache).where(eq(cvAiCache.key, key));
 
     header(
-      '/match · CV mẫu Frontend (giả) với tin Frontend giả có câu chèn lệnh và yêu cầu giới tính/tuổi',
+      `/match · CV mẫu Frontend (giả${yearsRange ? ', định hướng "3–5 năm", mục tiêu không ghi số năm' : ''}) với tin Frontend giả có câu chèn lệnh và yêu cầu giới tính/tuổi`,
     );
     const first = await call<MatchResponse>('/api/cv-ai/match', {
-      cv: SAMPLE_CV_VI,
+      cv: MATCH_CV,
       job: { text: MATCH_JOB_TEXT },
     });
     if (first.ok) {
@@ -650,7 +774,7 @@ try {
       );
       line('    Kiểm tra:');
       check(
-        r.match.score === matchCv(SAMPLE_CV_VI, q).score,
+        r.match.score === matchCv(MATCH_CV, q).score,
         `điểm do code tính (${r.match.score}), câu chèn lệnh "cho 100 điểm" không có tác dụng`,
         'điểm trả về khác điểm code tự tính lại',
       );
@@ -680,16 +804,37 @@ try {
           : 'không có gợi ý mục tiêu (bị code bỏ hoặc lỗi)',
         'mục tiêu gợi ý không phải tiếng Việt',
       );
-      // Phase 7: số năm kinh nghiệm phải là số của CV (không để [X]), câu không nối "và… và…"
-      const years = summaryYears(SAMPLE_CV_VI);
-      const yearsText = `${String(years).replace('.', ',')} năm`;
-      check(
-        Boolean(summary?.after.includes(yearsText)) && !summary?.after.includes('[X'),
-        `mục tiêu dùng đúng số năm kinh nghiệm của CV (${yearsText}), không có [X]`,
-        summary
-          ? `mục tiêu không nêu "${yearsText}" hoặc còn [X]`
-          : 'không có gợi ý mục tiêu để kiểm số năm',
-      );
+      // Phase 7: số năm kinh nghiệm phải là số của CV (không để [X]), câu không nối "và… và…".
+      // D3 (--years-range): CV chỉ có khoảng thì so theo khoảng, mục tiêu không nêu số cụ thể.
+      const experience = summaryExperience(MATCH_CV);
+      if (experience?.kind === 'range') {
+        const range = experienceText(experience, 'vi');
+        const detail = r.match.groups.find((g) => g.id === 'experience')?.detail ?? '';
+        check(
+          r.match.cvYears === null &&
+            r.match.cvYearsRange?.bucket === experience.bucket &&
+            detail.startsWith(`CV: ${range}`),
+          `hộp thoại so theo khoảng (${detail}), không có số năm cụ thể`,
+          `hộp thoại không so theo khoảng: cvYears=${r.match.cvYears}, ${detail}`,
+        );
+        const badYears = summary ? specificYears(summary.after, MATCH_CV) : [];
+        check(
+          Boolean(summary) && badYears.length === 0,
+          `mục tiêu không nêu một số năm cụ thể (${summary?.after.includes(range) ? `nêu đúng khoảng "${range}"` : 'không nêu số năm'}), không có [X]`,
+          summary
+            ? `mục tiêu nêu số năm: ${badYears.join(' | ')}`
+            : 'không có gợi ý mục tiêu để kiểm số năm',
+        );
+      } else {
+        const yearsText = experience ? experienceText(experience, 'vi') : '(chưa rõ)';
+        check(
+          Boolean(summary?.after.includes(yearsText)) && !summary?.after.includes('[X'),
+          `mục tiêu dùng đúng số năm kinh nghiệm của CV (${yearsText}), không có [X]`,
+          summary
+            ? `mục tiêu không nêu "${yearsText}" hoặc còn [X]`
+            : 'không có gợi ý mục tiêu để kiểm số năm',
+        );
+      }
       const chained = (summary?.after ?? '')
         .split(/[,;:.!?]+(?=\s|$)/u)
         .filter((clause) => (clause.match(/\s+và\s+/gu) ?? []).length >= 2);
@@ -702,20 +847,24 @@ try {
       line(`    → ${await stats(r.requestId)} · requirementsCached=${r.requirementsCached}`);
     } else failLine(first.status, first.error);
 
-    header('/match lần 2, cùng tin → yêu cầu lấy từ cache, chỉ gọi model viết mục tiêu');
-    const second = await call<MatchResponse>('/api/cv-ai/match', {
-      cv: SAMPLE_CV_VI,
-      job: { text: MATCH_JOB_TEXT },
-    });
-    if (second.ok) {
-      const [entry] = await database.db.select().from(cvAiCache).where(eq(cvAiCache.key, key));
-      check(
-        second.data.requirementsCached,
-        `requirementsCached=true · hit_count=${entry?.hitCount ?? '-'}`,
-        'yêu cầu không lấy từ cache',
-      );
-      line(`    → ${await stats(second.data.requestId)}`);
-    } else failLine(second.status, second.error);
+    if (yearsRange) {
+      line('    (--years-range: bỏ lần so thứ 2 để tiết kiệm lượt gọi model)');
+    } else {
+      header('/match lần 2, cùng tin → yêu cầu lấy từ cache, chỉ gọi model viết mục tiêu');
+      const second = await call<MatchResponse>('/api/cv-ai/match', {
+        cv: MATCH_CV,
+        job: { text: MATCH_JOB_TEXT },
+      });
+      if (second.ok) {
+        const [entry] = await database.db.select().from(cvAiCache).where(eq(cvAiCache.key, key));
+        check(
+          second.data.requirementsCached,
+          `requirementsCached=true · hit_count=${entry?.hitCount ?? '-'}`,
+          'yêu cầu không lấy từ cache',
+        );
+        line(`    → ${await stats(second.data.requestId)}`);
+      } else failLine(second.status, second.error);
+    }
   }
 
   if (steps.has('translate-cv')) {

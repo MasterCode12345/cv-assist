@@ -77,7 +77,7 @@ export function buildOpenApiDocument(): ReturnType<typeof createDocument> {
     openapi: '3.1.0',
     info: {
       title: 'cv-assist API',
-      version: '0.1.0',
+      version: '0.1.1',
       description:
         'Service AI cho trình tạo CV. Mọi request phải có header x-api-key (riêng /admin/* dùng x-admin-key); các route /api/* cần thêm x-user-id. Lỗi luôn có dạng { error: { code, message } } với message tiếng Việt. Chỉ test bằng CV giả khi chưa dùng API key trả phí.',
     },

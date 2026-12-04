@@ -1,6 +1,6 @@
 {
   "name": "@cv-assist/api",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Service REST cv-assist (Express). Mọi endpoint nằm dưới /api/cv-ai.",
@@ -25,7 +25,7 @@
     "@ai-sdk/anthropic": "^4.0.111",
     "@ai-sdk/google": "^4.0.128",
     "@ai-sdk/openai": "^4.0.125",
-    "@cv-assist/cv-schema": "0.1.0",
+    "@cv-assist/cv-schema": "0.1.1",
     "ai": "^7.0.184",
     "drizzle-orm": "^0.45.4",
     "express": "^5.3.0",

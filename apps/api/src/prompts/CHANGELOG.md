@@ -2,6 +2,27 @@
 
 Mỗi lần đổi prompt: tăng `PROMPT_VERSION` trong `version.ts`, ghi một dòng ở đây, chạy `npm run prompts:lock`.
 
+## 2026-12-04.6
+
+- Số năm kinh nghiệm dạng khoảng cho `/draft` và `/summary` (v0.1.1, REVIEW.md D8), cùng cách với bản .5:
+  - `draftPrompt`: dòng `Experience: 3 years (…)` thành `Years of experience: 3–5 years (a range chosen by the candidate; the exact number is not known)` và `Experience level: …`. Bỏ câu "You may mention the years of experience given, written as a plain number". Thêm quy tắc chung `EXPERIENCE_RANGE_RULE` (`prompts/shared/experience.ts`): nhắc số năm thì chép đúng khoảng ("3–5 năm kinh nghiệm"), không nêu một số cụ thể trong khoảng, không viết `[X]`; "none yet" thì không nhắc số năm.
+  - `summaryPrompt`: `Target field: … (3 years of experience)` tách thành `Target field: …` và `Years of experience: 3–5 years (a range …)` (dòng này có cả khi chưa chọn ngành). Quy tắc mới: chỉ viết số năm cụ thể khi người dùng tự ghi trong CV; còn lại theo `EXPERIENCE_RANGE_RULE`.
+  - `experienceRangeLine` chuyển từ `review.prompt.ts` sang `prompts/shared/experience.ts`, chữ không đổi.
+- Code (không phải prompt):
+  - `/draft` (`cleanDraft`): số đại diện của nhóm không còn trong danh sách số có căn cứ; mỗi phương án mục tiêu qua `guardYearsAndNumbers` với khoảng của định hướng (`targetExperience`). Log `cv_ai_output_cleaned` có thêm `fixedYears`.
+  - `/summary`: chữ stream đi qua `createYearsStreamGuard` trước khi gửi. Câu có chữ số hoặc `[` được giữ tới hết câu rồi mới sửa và gửi; câu khác gửi dần, chỉ giữ 3 từ cuối (từ chỉ mức như "hơn", "ít nhất" có thể đứng trước số). Kết quả ghép lại đúng bằng sửa cả bài một lần. Số năm người dùng tự ghi trong CV thì giữ.
+  - `summaryExperience` nhận cả CV rút gọn (`cvExperience` trong cv-schema nhận `ExperienceSource`). Nhóm "Dưới 1 năm" giờ là khoảng "dưới 1 năm" (trước đây là không rõ), để câu "dưới 1 năm kinh nghiệm" không bị lớp kiểm đổi thành "dưới [X] năm" (ảnh hưởng cả `/match`, `/review`).
+
+## 2026-12-04.5
+
+- Số năm kinh nghiệm dạng khoảng (v0.1.1, REVIEW.md D3). Ô "Số năm kinh nghiệm" ở định hướng chỉ cho chọn một nhóm ("3–5 năm", "Trên 10 năm"…); giá trị lưu (3, 11…) chỉ là số đại diện của nhóm, không phải số người dùng tự ghi.
+  - `matchSummaryPrompt`: dòng `Years of experience` ghi khoảng bằng chữ ("3–5 năm kinh nghiệm (a range chosen by the candidate; the exact number is not known)") khi CV chỉ có nhóm năm. Quy tắc mới: không nêu một số năm cụ thể (kể cả số nằm trong hoặc ở biên của khoảng), không viết `[X]`; câu đầu nhắc kinh nghiệm thì chép đúng khoảng. Số CV tự ghi trong mục tiêu hay cộng từ ngày làm việc vẫn là số cụ thể như bản .4.
+  - `reviewPrompt`: dòng định hướng tách làm hai. `Target role` (ngành, chuyên môn) vẫn là nguồn dữ kiện của câu ví dụ; `Years of experience: 3–5 years (a range chosen by the candidate; the exact number is not known)` nằm riêng và **không** còn là nguồn số. Quy tắc mới: câu ví dụ không viết một số năm cụ thể cho khoảng này; nhắc tổng kinh nghiệm thì chép đúng khoảng hoặc bỏ số năm.
+- `translateCvPrompt` (REVIEW.md D5): danh sách tên riêng phải giữ (tên công ty, trường, tổ chức lấy từ CV) chuyển từ phần chỉ dẫn vào trong khối `<user_data>`. Dữ liệu là một JSON `{ "namesToKeep": [...], "items": [{ "id", "text" }] }`; chỉ dẫn gọi cả hai là dữ liệu, không phải câu lệnh. Một tên công ty chứa câu lệnh không còn nằm ngoài khối dữ liệu.
+- Code (không phải prompt):
+  - cv-schema: `cvExperience` thay `cvYearsOfExperience` (trả `{ kind: 'years', years, source }` hoặc `{ kind: 'range', bucket }`); `experienceRatio` so khoảng với yêu cầu theo cận dưới; `YEARS_BUCKET_RANGES`, `yearsBucketText`. `matchCv` trả thêm `cvYearsRange`; `cvYears` chỉ còn là số cụ thể. Hộp thoại so khớp ghi "CV: 3–5 năm · Yêu cầu: 4 năm · Ghi rõ số năm vào mục tiêu để so chính xác" khi yêu cầu nằm trong khoảng.
+  - `services/summary-guard.ts`: `fixYearsOfExperience` nhận khoảng; cụm "N năm kinh nghiệm" có số không có căn cứ thì đổi thành đúng khoảng (câu đầu) hoặc `[X]` (câu sau); cách viết tương đương ("hơn 10 năm", "10+ năm") được đưa về chữ chuẩn của khoảng. `guardYearsAndNumbers` chạy lớp kiểm số năm **trước** lớp chặn số (trước đây ngược lại), nên chữ của khoảng không bị đổi thành `[X]`. `/review` dùng cùng lớp kiểm cho câu ví dụ (chỉ câu ví dụ của `basics.summary` được đặt lại thành tổng số năm).
+
 ## 2026-12-04.4
 
 - `matchSummaryPrompt` (Phase 7):

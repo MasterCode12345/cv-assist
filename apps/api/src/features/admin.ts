@@ -3,6 +3,7 @@ import express, { type Router } from 'express';
 import { AppError } from '../lib/errors.js';
 import { requireKey } from '../middleware/auth.js';
 import { buildAdminStats, resolveStatsRange, type StatsStore } from '../services/stats.js';
+import { checkResponse } from './respond.js';
 
 /*
  * /admin/*: thống kê cho quản trị. Xác thực bằng CV_ADMIN_KEY (header x-admin-key), KHÔNG dùng
@@ -41,7 +42,7 @@ export function createAdminRouter(deps: AdminDeps): Router {
     }
     const range = resolveStatsRange(parsed.data, deps.now());
     const raw = await deps.stats.query(range);
-    res.json(AdminStatsResponseSchema.parse(buildAdminStats(raw, range)));
+    res.json(checkResponse(AdminStatsResponseSchema, buildAdminStats(raw, range)));
   });
 
   router.use((_req, _res, next) => next(new AppError('NOT_FOUND')));

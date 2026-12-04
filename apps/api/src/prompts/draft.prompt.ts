@@ -1,6 +1,7 @@
 import type { Language, Template, YearsBucket } from '@cv-assist/cv-schema';
 import { z } from 'zod';
 import { userData } from './shared/data-block.js';
+import { EXPERIENCE_RANGE_RULE, experienceRangeLine } from './shared/experience.js';
 import { NEUTRAL_PERSON_RULE, OUTPUT_LANGUAGE_RULE, buildInstructions } from './shared/rules.js';
 import {
   EXPERIENCE_LEVEL,
@@ -32,8 +33,8 @@ const TEMPLATE_TONE: Record<Template, string> = {
 export interface DraftPromptInput {
   industry: string;
   specialization: string;
+  /** Nhóm năm chọn ở định hướng: model chỉ nhận khoảng bằng chữ, không nhận số đại diện. */
   years: YearsBucket;
-  yearsOfExperience: number;
   template: Template;
   language: Language;
 }
@@ -50,7 +51,8 @@ export const draftPrompt = {
       task: [
         'A job seeker is starting a new CV for the target role in <user_data>. You only know the role, the experience level and the CV template; they have not written anything else yet.',
         'titles: 3 job titles they could put under their name, matching the experience level.',
-        'summaries: 3 different career objective drafts. Each is ONE paragraph of 2–3 sentences (40–70 words): who they are, their main strengths, what they want next. Do not start with "Tôi"/"Em"/"I". You may mention the years of experience given, written as a plain number (write "2 năm kinh nghiệm", never "[2] năm"); never invent employers, achievements or other numbers. Use square-bracket placeholders only for details the candidate has not given, e.g. [tên công ty] / [company name], [lĩnh vực chính] / [key area].',
+        'summaries: 3 different career objective drafts. Each is ONE paragraph of 2–3 sentences (40–70 words): who they are, their main strengths, what they want next. Do not start with "Tôi"/"Em"/"I". Never invent employers, achievements or numbers. Use square-bracket placeholders only for details the candidate has not given, e.g. [tên công ty] / [company name], [lĩnh vực chính] / [key area].',
+        EXPERIENCE_RANGE_RULE,
         NEUTRAL_PERSON_RULE,
         TEMPLATE_TONE[input.template],
         'professional (6–8), tools (4–6), soft (3–5): skills for this role, short names of 1–5 words, no duplicates.',
@@ -63,7 +65,8 @@ export const draftPrompt = {
     const prompt = [
       'Target role:',
       userData(`Industry: ${input.industry}\nSpecialization: ${input.specialization}`),
-      `Experience: ${input.yearsOfExperience} years (${EXPERIENCE_LEVEL[input.years]})`,
+      `Years of experience: ${experienceRangeLine(input.years)}`,
+      `Experience level: ${EXPERIENCE_LEVEL[input.years]}`,
     ].join('\n');
     return { instructions, prompt };
   },

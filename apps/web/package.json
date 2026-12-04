@@ -1,6 +1,6 @@
 {
   "name": "@cv-assist/web",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Bản demo Next.js mô phỏng trình tạo CV; component AI tách riêng để tích hợp.",
@@ -8,10 +8,11 @@
     "dev": "node scripts/next.mjs dev",
     "build": "next build",
     "start": "node scripts/next.mjs start",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
-    "@cv-assist/cv-schema": "0.1.0",
+    "@cv-assist/cv-schema": "0.1.1",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.84.0",
@@ -29,6 +30,7 @@
     "@tailwindcss/postcss": "^4.3.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "tailwindcss": "^4.3.5"
+    "tailwindcss": "^4.3.5",
+    "vitest": "^5.1.2"
   }
 }

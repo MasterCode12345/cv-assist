@@ -11,12 +11,14 @@ import express, { type Router } from 'express';
 import { AppError } from '../lib/errors.js';
 import type { StoredDraft } from '../services/stores.js';
 import type { FeatureDeps } from './deps.js';
+import { checkResponse, checkServerData } from './respond.js';
 
 /** Bản nháp có thể chứa ảnh đại diện dạng data URL (~400 KB) nên body được phép lớn hơn. */
 export const DRAFT_BODY_LIMIT = '1mb';
 
+// Bản nháp đọc từ database: sai schema là lỗi phía server (500), không phải lỗi người gửi (400)
 const toDraft = (draft: StoredDraft): Draft =>
-  DraftSchema.parse({
+  checkServerData(DraftSchema, {
     id: draft.id,
     title: draft.title,
     // Bản nháp lưu trước Phase 2 có thể còn nhóm kỹ năng "language" cũ
@@ -42,7 +44,7 @@ export function createDraftsRouter(deps: Pick<FeatureDeps, 'stores'>): Router {
   router.get('/', async (_req, res) => {
     const list = await drafts.list(res.locals.userId ?? '');
     res.json(
-      DraftListResponseSchema.parse({
+      checkResponse(DraftListResponseSchema, {
         drafts: list.map((d) => ({
           id: d.id,
           title: d.title,

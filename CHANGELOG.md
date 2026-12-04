@@ -2,6 +2,35 @@
 
 Lịch sử thay đổi của cv-assist theo từng phase. Chi tiết, số liệu đo và lý do từng quyết định ở [docs/cv-assist/PLAN.md](docs/cv-assist/PLAN.md); lịch sử prompt ở [apps/api/src/prompts/CHANGELOG.md](apps/api/src/prompts/CHANGELOG.md).
 
+## v0.1.1 (2026-12-04)
+
+Bản sửa nhỏ theo quyết định cho các việc D1–D8 của [REVIEW.md](docs/cv-assist/REVIEW.md). Prompt `2026-12-04.6`.
+
+**Cần làm khi nâng cấp:** thêm `NODE_ENV=development` vào `.env` của máy dev. Ở môi trường thật đặt `NODE_ENV=production` bằng biến môi trường của server. Thiếu biến này thì api không khởi động.
+
+- **`NODE_ENV` bắt buộc** (D2). Thiếu thì api dừng ngay và báo cách đặt, không còn tự hiểu là `development`. `.env.example`, README, GO-LIVE cập nhật. Web không lấy biến này từ `.env`.
+- **Số năm kinh nghiệm dạng khoảng** (D3). Nhóm năm chọn ở định hướng ("3–5 năm") không còn bị dùng như một số chính xác:
+  - hộp thoại so khớp ghi "CV: 3–5 năm" và so với yêu cầu theo cận dưới (`cvExperience`, `experienceRatio`, `cvYearsRange` trong cv-schema);
+  - prompt `/match` và `/review` nhận khoảng bằng chữ;
+  - mục tiêu gợi ý và câu ví dụ không nêu một số cụ thể trong khoảng nếu người dùng chưa tự ghi số đó; code sửa lại nếu model vẫn nêu.
+- **Cùng cách cho `/draft` và `/summary`** (D8):
+  - prompt nhận khoảng bằng chữ thay cho số đại diện;
+  - phương án mục tiêu của `/draft` và chữ stream của `/summary` nêu một số năm cụ thể người dùng chưa ghi thì code đổi thành đúng khoảng, hoặc `[X]`;
+  - `/summary` giữ câu có chữ số lại tới hết câu rồi mới gửi, nên số sai không bao giờ hiện ra rồi mới đổi;
+  - nhóm "Dưới 1 năm" được hiểu là khoảng "dưới 1 năm", không còn thành "dưới [X] năm".
+- **Response sai schema do lỗi server** (D4) trả 500 `INTERNAL_ERROR` (trước đây 400), hoàn lượt, log ghi là lỗi.
+- **`/translate-cv`** (D5): danh sách tên riêng phải giữ nằm trong khối `<user_data>`, cùng các ô cần dịch. Có test chèn lệnh qua tên công ty.
+- **Trang `/admin/ai` của bản demo** (D6):
+  - sai mật khẩu 5 lần trong 15 phút thì khóa đăng nhập;
+  - có CSP cơ bản, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`;
+  - `apps/web` có unit test (`npm test`).
+- **Toast chuyển xuống mép dưới.** Ở mép trên, toast đè lên thanh công cụ của trình soạn (⋯, Kiểm tra CV, Lưu bản nháp, Xuất PDF): ở 1280px che nút ⋯, ở 390px che phần đầu trang. Nút "Hoàn tác" trong toast vẫn dùng như cũ.
+- **E2E chắc chắn hơn.** Trước khi bấm, E2E kiểm chỗ bấm có bị toast đè không. Nếu bị đè, E2E đưa chuột ra khỏi toast và chờ toast đóng. Bấm mở menu (⋯, Cải thiện) xong thì kiểm menu đã thật sự mở. Toast được chờ tới khi nằm yên, không chờ cố định. Có thêm kiểm toast không đè thanh công cụ ở 1280px và 390px.
+- **GO-LIVE.md** ghi thêm (D1, D7, không sửa code):
+  - không mở bản demo ra Internet khi dùng key trả phí;
+  - với vnejob, `x-user-id` là id tài khoản thật nên không có thêm lượt bằng cách xóa cookie;
+  - BFF của bản demo chỉ chặn body lớn theo `Content-Length`, còn api vẫn tự chặn.
+
 ## v0.1.0 (2026-12-04)
 
 Bản bàn giao đầu tiên cho vnejob: đủ các tính năng AI của `/tao-cv`, chạy được với model thật (Gemini) hoặc model giả, kèm tài liệu tích hợp và đưa vào chạy thật.

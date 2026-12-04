@@ -3,6 +3,7 @@ import { parseEnv } from '../../src/config/env.js';
 import { createLogger, sanitizeLogMeta, type LogMeta } from '../../src/lib/logger.js';
 
 const VALID_ENV = {
+  NODE_ENV: 'development',
   DATABASE_URL: 'postgres://u:p@localhost:5433/db',
   CV_AI_SERVICE_API_KEY: 'k'.repeat(32),
 };
@@ -13,6 +14,19 @@ describe('parseEnv', () => {
     expect(env.API_PORT).toBe(4000);
     expect(env.CV_AI_ENABLED).toBe(false);
     expect(env.NODE_ENV).toBe('development');
+    expect(parseEnv({ ...VALID_ENV, NODE_ENV: 'production' }).NODE_ENV).toBe('production');
+  });
+
+  it('NODE_ENV bắt buộc (không mặc định): thiếu hay rỗng thì báo rõ cách đặt', () => {
+    const { NODE_ENV: _omit, ...missing } = VALID_ENV;
+    for (const source of [missing, { ...VALID_ENV, NODE_ENV: '' }]) {
+      expect(() => parseEnv(source)).toThrow(
+        /NODE_ENV: Bắt buộc\. Môi trường thật: NODE_ENV=production\. Khi phát triển: NODE_ENV=development/,
+      );
+    }
+    expect(() => parseEnv({ ...VALID_ENV, NODE_ENV: 'prod' })).toThrow(
+      /NODE_ENV: Chỉ nhận development, test hoặc production\./,
+    );
   });
 
   it('đọc CV_AI_ENABLED và API_PORT từ chuỗi', () => {

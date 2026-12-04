@@ -7,15 +7,12 @@ import {
   cleanText,
   codeMatchSuggestions,
   containsTokens,
-  cvYearsOfExperience,
-  forEachTextField,
   matchCv,
   matchTokens,
   separateUnfairRequirements,
   skillMatchKey,
-  statedYearsOfExperience,
-  yearsBucket,
   type Cv,
+  type CvExperience,
   type JobInput,
   type JobRequirements,
   type JobSkill,
@@ -40,17 +37,19 @@ import {
   findUnsupportedCredentials,
   findUnsupportedWorkplaceTypes,
 } from '../services/credential-guard.js';
-import { collectNumberKeys, guardNumbers } from '../services/number-guard.js';
+import { collectNumberKeys } from '../services/number-guard.js';
 import { setQuotaHeaders } from '../services/quota.js';
 import {
-  fixYearsOfExperience,
+  cvYearNumbers,
   formatYears,
+  guardYearsAndNumbers,
   joinChainedConjunctions,
-  yearNumbersIn,
+  summaryExperience,
 } from '../services/summary-guard.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
 import type { FeatureDeps } from './deps.js';
 import { cleanSkillName } from './skills.js';
+import { checkChargedResponse } from './respond.js';
 
 /*
  * POST /api/cv-ai/match: so CV với tin tuyển dụng (Phase 6, xem PLAN.md).
@@ -193,29 +192,9 @@ export type SummaryCheck =
   | { ok: false; reason: 'empty' | 'missing-skill' | 'credential' | 'same' };
 
 /**
- * Số năm kinh nghiệm đưa cho model và dùng để sửa câu: đúng số hộp thoại so khớp hiển thị
- * (`cvYearsOfExperience`: số tự viết trong mục tiêu → số tự khai ở định hướng → cộng từ ngày làm việc).
- * Không nêu (null) khi dưới 1 năm, hoặc khi số chỉ đến từ nhóm "Trên 10 năm" ở định hướng (lưu là 11):
- * đó là một khoảng, viết thành "11 năm kinh nghiệm" là bịa số.
- */
-export const summaryYears = (cv: Cv, now?: Date): number | null => {
-  const target = cv.target.yearsOfExperience;
-  const openEnded = target !== null && yearsBucket(target) === '10+';
-  if (openEnded && statedYearsOfExperience(cv.basics.summary) === null) return null;
-  const years = cvYearsOfExperience(cv, now);
-  return years !== null && years >= 1 ? years : null;
-};
-
-/** Các số "N năm" có trong chữ của CV (không tính định hướng). */
-const cvYearNumbers = (cv: Cv): Set<number> => {
-  const texts: string[] = [];
-  forEachTextField(cv, (_path, value) => texts.push(value));
-  return yearNumbersIn(texts);
-};
-
-/**
  * Kiểm mục tiêu nghề nghiệp do AI viết: số không có trong CV thành [X]; số năm kinh nghiệm là số của
- * CV (`years`; `[X] năm` hay số năm model tự nghĩ ra đều được sửa, số "N năm" CV có ghi thì giữ);
+ * CV (`experience`: số cụ thể, hoặc đúng khoảng tự chọn như "3–5 năm"; `[X] năm` hay số năm model tự
+ * nghĩ ra đều được sửa, số "N năm" CV có ghi thì giữ);
  * "A và B và C" thành "A, B và C"; tự thêm bằng cấp hay loại nơi làm việc thì bỏ; nhắc kỹ năng / yêu
  * cầu CV CHƯA có thì bỏ (không để người dùng tự nhận kỹ năng mình không có); trùng mục tiêu hiện tại
  * thì bỏ.
@@ -227,22 +206,23 @@ export function checkMatchSummary(
     sources: readonly string[];
     result: MatchResult;
     requirements: JobRequirements;
-    years: number | null;
+    experience: CvExperience | null;
   },
 ): SummaryCheck {
   let text = cleanText(raw).slice(0, LIMITS.summary).trim();
   if (!text) return { ok: false, reason: 'empty' };
   const language = context.cv.language;
   const allowed = [...context.sources];
-  if (context.years !== null) allowed.push(formatYears(context.years, language));
-  const guarded = guardNumbers(text, collectNumberKeys(allowed));
-  const years = fixYearsOfExperience(
-    guarded.text,
-    context.years,
+  if (context.experience?.kind === 'years') {
+    allowed.push(formatYears(context.experience.years, language));
+  }
+  const guarded = guardYearsAndNumbers(text, {
+    allowedNumbers: collectNumberKeys(allowed),
+    experience: context.experience,
     language,
-    cvYearNumbers(context.cv),
-  );
-  const joined = joinChainedConjunctions(years.text, language);
+    supported: cvYearNumbers(context.cv),
+  });
+  const joined = joinChainedConjunctions(guarded.text, language);
   text = joined.text;
   if (
     findUnsupportedCredentials(text, context.sources).length > 0 ||
@@ -266,8 +246,8 @@ export function checkMatchSummary(
   return {
     ok: true,
     text,
-    replacedNumbers: guarded.replaced,
-    fixedYears: years.fixed,
+    replacedNumbers: guarded.replacedNumbers,
+    fixedYears: guarded.fixedYears,
     fixedConjunctions: joined.fixed,
   };
 }
@@ -363,7 +343,7 @@ export function matchHandler(deps: FeatureDeps): RequestHandler {
     const rendered = renderReviewCv(cv);
     let summaryCall: StructuredResult<{ summary: string }> | null = null;
     const hasFacts = rendered.sources.length >= 2;
-    const years = summaryYears(cv);
+    const experience = summaryExperience(cv);
     if (hasFacts) {
       try {
         summaryCall = await ai.generateStructured({
@@ -375,7 +355,7 @@ export function matchHandler(deps: FeatureDeps): RequestHandler {
             cvText: rendered.text,
             language: cv.language,
             jobTitle: requirements.jobTitle,
-            yearsOfExperience: years,
+            experience,
             matched: result.keywords.filter((k) => k.matched).map((k) => k.name),
             missing: result.keywords.filter((k) => !k.matched).map((k) => k.name),
           }),
@@ -385,7 +365,7 @@ export function matchHandler(deps: FeatureDeps): RequestHandler {
           sources: rendered.sources,
           result,
           requirements,
-          years,
+          experience,
         });
         if (check.ok) {
           suggestions.unshift({
@@ -430,6 +410,16 @@ export function matchHandler(deps: FeatureDeps): RequestHandler {
       .reduce(addUsage, { inputTokens: null, outputTokens: null });
     const model = last?.modelId ?? modelId;
     const fallbackFrom = summaryCall?.fallbackFrom ?? extraction?.fallbackFrom ?? null;
+    const payload = await checkChargedResponse(deps, reservation, MatchResponseSchema, {
+      requestId,
+      requirements,
+      requirementsCached,
+      match: result,
+      suggestions: suggestions.slice(0, 3),
+      warnings,
+      model,
+      fallbackFrom,
+    });
     await recordAiRequest(res, deps, {
       status: 'success',
       usage,
@@ -438,17 +428,6 @@ export function matchHandler(deps: FeatureDeps): RequestHandler {
       fallbackFrom,
     });
     setModelHeaders(res, model, fallbackFrom);
-    res.json(
-      MatchResponseSchema.parse({
-        requestId,
-        requirements,
-        requirementsCached,
-        match: result,
-        suggestions: suggestions.slice(0, 3),
-        warnings,
-        model,
-        fallbackFrom,
-      }),
-    );
+    res.json(payload);
   };
 }

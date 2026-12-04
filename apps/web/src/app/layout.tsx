@@ -26,7 +26,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <TooltipProvider delayDuration={200}>
           <SiteHeader />
           {children}
-          <Toaster richColors position="top-center" />
+          {/* Toast ở mép dưới: ở mép trên nó đè lên thanh công cụ của trình soạn (⋯, Lưu bản nháp,
+              Xuất PDF), và khi chuột nằm trên toast thì toast dừng đếm giờ, che nút lâu hơn */}
+          <Toaster richColors position="bottom-center" />
         </TooltipProvider>
       </body>
     </html>

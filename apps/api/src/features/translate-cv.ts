@@ -27,6 +27,7 @@ import {
 } from '../services/translation-guard.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
 import type { FeatureDeps } from './deps.js';
+import { checkChargedResponse } from './respond.js';
 
 /*
  * POST /api/cv-ai/translate-cv: dịch toàn bộ CV sang ngôn ngữ đích (Phase 6, xem PLAN.md).
@@ -131,6 +132,14 @@ export function translateCvHandler(deps: FeatureDeps): RequestHandler {
       throw error;
     }
 
+    // Kiểm response trước khi hoàn lượt cho trường hợp không ô nào cần dịch (không hoàn hai lần)
+    const payload = await checkChargedResponse(deps, reservation, TranslateCvResponseSchema, {
+      requestId,
+      to: input.to,
+      items: built.items,
+      model: result.modelId,
+      fallbackFrom: result.fallbackFrom,
+    });
     const translatedCount = built.items.filter((i) => i.status === 'translated').length;
     if (translatedCount === 0) {
       // Mọi ô đã đúng ngôn ngữ đích (tên riêng, thuật ngữ): không tính lượt
@@ -156,14 +165,6 @@ export function translateCvHandler(deps: FeatureDeps): RequestHandler {
       fallbackFrom: result.fallbackFrom,
     });
     setModelHeaders(res, result.modelId, result.fallbackFrom);
-    res.json(
-      TranslateCvResponseSchema.parse({
-        requestId,
-        to: input.to,
-        items: built.items,
-        model: result.modelId,
-        fallbackFrom: result.fallbackFrom,
-      }),
-    );
+    res.json(payload);
   };
 }

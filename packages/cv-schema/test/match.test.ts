@@ -5,7 +5,9 @@ import {
   codeMatchSuggestions,
   createEmptyCv,
   createListItem,
+  cvExperience,
   educationLevelOf,
+  experienceRatio,
   findUnfairRequirements,
   matchCv,
   matchGroup,
@@ -14,6 +16,7 @@ import {
   statedYearsOfExperience,
   unfairCategory,
   workYears,
+  yearsBucketText,
   type Cv,
   type JobRequirements,
 } from '../src/index.js';
@@ -121,14 +124,75 @@ describe('matchCv (so khớp bằng code)', () => {
     expect(result.score).toBe(75);
   });
 
-  it('số năm người dùng tự khai được ưu tiên; thiếu năm thì tỉ lệ theo phần trăm', () => {
+  it('khoảng tự chọn ở định hướng đứng trước ngày làm việc, tính theo cận dưới, không thành số cụ thể', () => {
     const cv = accountantCv();
-    cv.target.yearsOfExperience = 1;
+    cv.target.yearsOfExperience = 1; // "1–2 năm"
     const result = matchCv(cv, REQUIREMENTS, { now: NOW });
     expect(matchGroup(result, 'experience')).toMatchObject({
       ratio: 0.5,
-      detail: 'CV: 1 năm · Yêu cầu: 2 năm',
+      detail: 'CV: 1–2 năm · Yêu cầu: 2 năm · Ghi rõ số năm vào mục tiêu để so chính xác',
     });
+    expect(result.cvYears).toBeNull();
+    expect(result.cvYearsRange).toEqual({ bucket: '1-2', min: 1, max: 2 });
+  });
+
+  it('khoảng năm: đạt khi cận dưới đủ; chỉ nhắc ghi rõ số năm khi yêu cầu nằm trong khoảng', () => {
+    const cv = accountantCv();
+    const experience = (target: number, minYears: number) =>
+      matchGroup(
+        matchCv(
+          { ...cv, target: { ...cv.target, yearsOfExperience: target } },
+          { ...REQUIREMENTS, minYearsOfExperience: minYears },
+          { now: NOW },
+        ),
+        'experience',
+      );
+    // "3–5 năm" lưu là 3
+    expect(experience(3, 2)).toMatchObject({ ratio: 1, detail: 'CV: 3–5 năm · Yêu cầu: 2 năm' });
+    expect(experience(3, 4)).toMatchObject({
+      ratio: 0.75,
+      detail: 'CV: 3–5 năm · Yêu cầu: 4 năm · Ghi rõ số năm vào mục tiêu để so chính xác',
+    });
+    expect(experience(3, 8)).toMatchObject({
+      ratio: 0.375,
+      detail: 'CV: 3–5 năm · Yêu cầu: 8 năm',
+    });
+    // "Trên 10 năm" lưu là 11: không phải 11 năm
+    expect(experience(11, 5)).toMatchObject({
+      ratio: 1,
+      detail: 'CV: trên 10 năm · Yêu cầu: 5 năm',
+    });
+    expect(experience(11, 12).ratio).toBeCloseTo(10 / 12);
+    expect(experience(11, 12).detail).toContain('Ghi rõ số năm');
+    // "Chưa có kinh nghiệm" và "Dưới 1 năm" (lưu là 0,5)
+    expect(experience(0, 1)).toMatchObject({
+      ratio: 0,
+      detail: 'CV: chưa có kinh nghiệm · Yêu cầu: 1 năm',
+    });
+    expect(experience(0.5, 2)).toMatchObject({
+      ratio: 0,
+      detail: 'CV: dưới 1 năm · Yêu cầu: 2 năm',
+    });
+  });
+
+  it('cvExperience: số tự ghi → khoảng ở định hướng → ngày làm việc; experienceRatio; yearsBucketText', () => {
+    const cv = accountantCv();
+    expect(cvExperience(cv, NOW)).toEqual({ kind: 'years', years: 4.5, source: 'work' });
+    cv.target.yearsOfExperience = 6;
+    expect(cvExperience(cv, NOW)).toEqual({ kind: 'range', bucket: '6-10' });
+    cv.basics.summary = 'Kế toán viên với 7 năm kinh nghiệm.';
+    expect(cvExperience(cv, NOW)).toEqual({ kind: 'years', years: 7, source: 'summary' });
+    expect(cvExperience(createEmptyCv(), NOW)).toBeNull();
+
+    expect(experienceRatio({ kind: 'range', bucket: '6-10' }, 8)).toBe(0.75);
+    expect(experienceRatio({ kind: 'years', years: 9, source: 'work' }, 8)).toBe(1);
+    expect(experienceRatio(null, 2)).toBe(0);
+    expect(experienceRatio({ kind: 'range', bucket: '3-5' }, 0)).toBe(0);
+
+    expect(yearsBucketText('3-5', 'vi')).toBe('3–5 năm');
+    expect(yearsBucketText('10+', 'vi')).toBe('trên 10 năm');
+    expect(yearsBucketText('1-2', 'en')).toBe('1–2 years');
+    expect(yearsBucketText('lt1', 'en')).toBe('less than 1 year');
   });
 
   it('số năm tự viết trong mục tiêu đứng trước số tự khai ở định hướng và ngày làm việc', () => {
@@ -139,9 +203,11 @@ describe('matchCv (so khớp bằng code)', () => {
       ratio: 0.75,
       detail: 'CV: 1,5 năm · Yêu cầu: 2 năm',
     });
-    // Chỗ trống "[X] năm" không phải số: dùng định hướng
+    // Chỗ trống "[X] năm" không phải số: dùng khoảng ở định hướng
     cv.basics.summary = 'Kế toán viên với [X] năm kinh nghiệm.';
-    expect(matchCv(cv, REQUIREMENTS, { now: NOW }).cvYears).toBe(1);
+    const result = matchCv(cv, REQUIREMENTS, { now: NOW });
+    expect(result.cvYears).toBeNull();
+    expect(result.cvYearsRange).toMatchObject({ bucket: '1-2' });
   });
 
   it('statedYearsOfExperience: số năm tự ghi; chỗ trống, câu khác nghĩa hay không có thì null', () => {

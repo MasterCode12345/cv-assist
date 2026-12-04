@@ -1,6 +1,7 @@
 import {
   COMPACT_LIMITS,
   FLUENCY_LABELS,
+  yearsBucket,
   type Cv,
   type Language,
   type ReviewCheck,
@@ -8,6 +9,7 @@ import {
 } from '@cv-assist/cv-schema';
 import { z } from 'zod';
 import { userData } from './shared/data-block.js';
+import { experienceRangeLine } from './shared/experience.js';
 import { LANGUAGE_NAMES, NEUTRAL_PERSON_RULE, buildInstructions } from './shared/rules.js';
 
 /*
@@ -79,12 +81,16 @@ export function renderReviewCv(cv: Cv): RenderedReviewCv {
     start || end || current ? ` (${start || '?'} – ${current ? 'now' : end || '?'})` : '';
 
   const { industry, specialization, yearsOfExperience } = cv.target;
-  if (industry || specialization) {
-    const years = yearsOfExperience === null ? '' : `, ${yearsOfExperience} years of experience`;
-    const target = `${[industry, specialization].filter(Boolean).join(' / ')}${years}`;
-    lines.push(`Target role: ${target}`);
-    // Không có đường dẫn (không sửa được ở trình soạn) nhưng là dữ kiện thật: số năm, "B2B"… dùng được
-    sources.push(target);
+  const role = [industry, specialization].filter(Boolean).join(' / ');
+  if (role) {
+    lines.push(`Target role: ${role}`);
+    // Không có đường dẫn (không sửa được ở trình soạn) nhưng là dữ kiện thật: "B2B"… dùng được
+    sources.push(role);
+  }
+  if (yearsOfExperience !== null) {
+    // Khoảng tự chọn ở định hướng, viết bằng chữ ("3–5 years"), KHÔNG phải số thật: không đưa vào
+    // `sources`, nên số trong khoảng không thành số "có căn cứ" cho lớp chặn số
+    lines.push(`Years of experience: ${experienceRangeLine(yearsBucket(yearsOfExperience))}`);
   }
   add('basics.label', 'Title: ', cv.basics.label);
   add('basics.summary', 'Career objective: ', cut(cv.basics.summary, COMPACT_LIMITS.summary));
@@ -229,6 +235,7 @@ export const reviewPrompt = {
         'Each line of <user_data> starts with a field path in square brackets, e.g. [work.0.highlights.1]. Set "field" to the exact path of the line the suggestion is about, copied from the brackets. For a whole item use its path (e.g. work.0); for something missing from Skills use "skills".',
         '"message": 1–2 sentences saying what to change and why, quoting a few words of the original line when useful.',
         '"example": an improved version of that line using ONLY facts already in <user_data>. When a number would make it stronger but is not given, write a square-bracket placeholder such as [X%] or [số khách hàng] (in English: [number of clients]). Use an empty string when the suggestion is not a rewrite of a line (e.g. adding a skill the candidate has).',
+        'The years of experience, when given as a range chosen by the candidate (e.g. "3–5 years"), are not an exact number: never write one specific number of years for them. If an example mentions the total experience, write the range exactly as given, or leave the years out.',
         'Focus on what automated checks cannot judge: vague or generic statements, tasks without a result, weak relevance to the target role, unclear scope or responsibility, an objective that is not tailored to the role, important skills for the role that are missing (suggest adding them only if the candidate really has them).',
         known.length
           ? `Automated checks already found these problems and show them to the user separately; do not repeat them unless your suggestion gives a concrete rewrite: ${known.join('; ')}.`

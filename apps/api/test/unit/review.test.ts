@@ -113,6 +113,10 @@ describe('POST /api/cv-ai/review', () => {
     expect(prompt).toContain('[work.0.highlights.0]');
     expect(prompt).toContain('Never give a score');
     expect(prompt).toContain('unfilled [placeholders] (work.0.highlights.0)'); // lỗi code đã thấy
+    // Định hướng "3–5 năm" (lưu là 3) gửi dưới dạng khoảng, kèm quy tắc không chọn số trong khoảng
+    expect(prompt).toContain('Years of experience: 3–5 years (a range chosen by the candidate');
+    expect(prompt).not.toContain('3 years of experience');
+    expect(prompt).toContain('never write one specific number of years');
     expect(stores.data.requests[0]).toMatchObject({ feature: 'review', status: 'success' });
     const cleaned = logLines
       .map((line) => JSON.parse(line))
@@ -220,21 +224,65 @@ describe('renderReviewCv và cleanSuggestions', () => {
     for (const value of personalValues(SAMPLE_CV_VI)) expect(rendered.text).not.toContain(value);
   });
 
-  it('số năm kinh nghiệm và chuyên môn mục tiêu là dữ kiện thật: không bị thay bằng placeholder', () => {
+  it('định hướng chỉ là khoảng năm bằng chữ: không có số đại diện, số trong khoảng không thành "có căn cứ"', () => {
     const cv = { ...SAMPLE_CV_VI, target: { ...SAMPLE_CV_VI.target, yearsOfExperience: 7 } };
     const rendered = renderReviewCv(cv);
-    const result = cleanSuggestions(
+    expect(rendered.text).toContain(
+      'Years of experience: 6–10 years (a range chosen by the candidate; the exact number is not known)',
+    );
+    expect(rendered.text).not.toMatch(/\b7 years\b/u);
+    expect(rendered.text).toContain('Target role: Công nghệ thông tin / Lập trình Frontend');
+    expect(rendered.sources).not.toContainEqual(expect.stringContaining('years'));
+    expect(
+      renderReviewCv({ ...cv, target: { ...cv.target, yearsOfExperience: 0 } }).text,
+    ).toContain('Years of experience: none yet (student or fresh graduate)');
+  });
+
+  it('câu ví dụ: số năm là số CV tự ghi; CV chỉ có khoảng thì không chọn số trong khoảng', () => {
+    // CV mẫu tự ghi "3 năm kinh nghiệm" trong mục tiêu: số đó đứng trước định hướng "6–10 năm"
+    const stated = { ...SAMPLE_CV_VI, target: { ...SAMPLE_CV_VI.target, yearsOfExperience: 7 } };
+    const summaryExample = (cv: typeof stated, example: string) =>
+      cleanSuggestions([{ field: 'basics.summary', message: 'Nêu số năm kinh nghiệm.', example }], {
+        cv,
+        ...renderReviewCv(cv),
+      }).suggestions[0]!.example;
+    expect(
+      summaryExample(
+        stated,
+        'Lập trình viên Frontend với 7 năm kinh nghiệm, từng phục vụ 5000 người dùng.',
+      ),
+    ).toBe('Lập trình viên Frontend với 3 năm kinh nghiệm, từng phục vụ [X] người dùng.');
+
+    // Mục tiêu không ghi số năm, định hướng "3–5 năm": không được viết 3, 4 hay 5 năm
+    const range = {
+      ...SAMPLE_CV_VI,
+      target: { ...SAMPLE_CV_VI.target, yearsOfExperience: 3 },
+      basics: {
+        ...SAMPLE_CV_VI.basics,
+        summary: 'Lập trình viên Frontend xây dựng ứng dụng web bằng React và TypeScript.',
+      },
+    };
+    for (const written of ['3 năm', '4 năm', '5 năm', '[X] năm']) {
+      expect(
+        summaryExample(range, `Lập trình viên Frontend với ${written} kinh nghiệm React.`),
+      ).toBe('Lập trình viên Frontend với 3–5 năm kinh nghiệm React.');
+    }
+    expect(summaryExample(range, 'Lập trình viên Frontend với 3–5 năm kinh nghiệm React.')).toBe(
+      'Lập trình viên Frontend với 3–5 năm kinh nghiệm React.',
+    );
+    // Câu cho một dòng kinh nghiệm: số năm không có căn cứ thành [X], không thành khoảng tổng
+    const work = cleanSuggestions(
       [
         {
-          field: 'basics.summary',
-          message: 'Nêu số năm kinh nghiệm.',
-          example: 'Lập trình viên Frontend với 7 năm kinh nghiệm, từng phục vụ 5000 người dùng.',
+          field: 'work.0.highlights.0',
+          message: 'Nêu rõ thời gian.',
+          example: 'Dẫn dắt nhóm với 4 năm kinh nghiệm quản lý dự án.',
         },
       ],
-      { cv, ...rendered },
+      { cv: range, ...renderReviewCv(range) },
     );
-    expect(result.suggestions[0]!.example).toBe(
-      'Lập trình viên Frontend với 7 năm kinh nghiệm, từng phục vụ [X] người dùng.',
+    expect(work.suggestions[0]!.example).toBe(
+      'Dẫn dắt nhóm với [X] năm kinh nghiệm quản lý dự án.',
     );
   });
 

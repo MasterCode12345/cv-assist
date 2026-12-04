@@ -41,7 +41,16 @@ const ModelIdSchema = z
 
 export const EnvSchema = z
   .object({
-    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    /**
+     * Bắt buộc (v0.1.1): không có giá trị mặc định, để môi trường thật không thể vô tình chạy như môi
+     * trường phát triển (cho dùng provider "mock", in stack lỗi).
+     */
+    NODE_ENV: z.enum(['development', 'test', 'production'], {
+      error: (issue) =>
+        issue.input === undefined
+          ? 'Bắt buộc. Môi trường thật: NODE_ENV=production. Khi phát triển: NODE_ENV=development (thêm vào .env, xem .env.example).'
+          : 'Chỉ nhận development, test hoặc production.',
+    }),
     API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, error: 'Phải là URL postgres://…' }),
     CV_AI_SERVICE_API_KEY: z

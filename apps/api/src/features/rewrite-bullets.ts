@@ -18,6 +18,7 @@ import {
 import { setQuotaHeaders } from '../services/quota.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
 import type { FeatureDeps } from './deps.js';
+import { checkChargedResponse } from './respond.js';
 
 const MAX_BULLETS = 8;
 
@@ -123,6 +124,13 @@ export function rewriteBulletsHandler(deps: FeatureDeps): RequestHandler {
         restoredApproximations: cleaned.restoredApproximations,
       });
     }
+    const payload = await checkChargedResponse(deps, reservation, RewriteBulletsResponseSchema, {
+      requestId,
+      bullets: cleaned.bullets,
+      hasPlaceholders: cleaned.hasPlaceholders,
+      model: result.modelId,
+      fallbackFrom: result.fallbackFrom,
+    });
     await recordAiRequest(res, deps, {
       status: 'success',
       usage: result.usage,
@@ -131,14 +139,6 @@ export function rewriteBulletsHandler(deps: FeatureDeps): RequestHandler {
       fallbackFrom: result.fallbackFrom,
     });
     setModelHeaders(res, result.modelId, result.fallbackFrom);
-    res.json(
-      RewriteBulletsResponseSchema.parse({
-        requestId,
-        bullets: cleaned.bullets,
-        hasPlaceholders: cleaned.hasPlaceholders,
-        model: result.modelId,
-        fallbackFrom: result.fallbackFrom,
-      }),
-    );
+    res.json(payload);
   };
 }
