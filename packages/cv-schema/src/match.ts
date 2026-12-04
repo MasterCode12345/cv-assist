@@ -209,6 +209,10 @@ export function workYears(cv: Cv, now: Date = new Date()): number | null {
   return Math.round((months / 12) * 2) / 2;
 }
 
+/** Số năm kinh nghiệm của CV: số người dùng tự khai ở định hướng; chưa có thì cộng từ mục Kinh nghiệm. */
+export const cvYearsOfExperience = (cv: Cv, now: Date = new Date()): number | null =>
+  cv.target.yearsOfExperience ?? workYears(cv, now);
+
 // ---- Học vấn ---------------------------------------------------------------------------------
 
 const LEVEL_PATTERNS: ReadonlyArray<readonly [EducationLevel, RegExp]> = [
@@ -291,7 +295,7 @@ export function matchCv(
   }
 
   // Số năm kinh nghiệm: số người dùng tự khai ở định hướng; chưa có thì cộng từ mục Kinh nghiệm
-  const cvYears = cv.target.yearsOfExperience ?? workYears(cv, options.now);
+  const cvYears = cvYearsOfExperience(cv, options.now);
   const minYears = requirements.minYearsOfExperience;
   groups.push({
     id: 'experience',

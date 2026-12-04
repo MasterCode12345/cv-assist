@@ -161,8 +161,9 @@ function mockJson(prompt: string): unknown {
   // tách yêu cầu không công bằng và bỏ từ khóa không có căn cứ.
   if (prompt.includes('Extract its concrete, checkable requirements'))
     return mockJobRequirements(data);
-  // /match bước 3: mục tiêu nghề nghiệp theo vị trí; cố ý có số không có trong CV ("7 năm") để thấy
-  // lớp chặn số liệu đổi thành [X]
+  // /match bước 3: mục tiêu nghề nghiệp theo vị trí. Cố ý viết sai để thấy các lớp kiểm của code:
+  // số năm sai ("7 năm", code đổi thành số năm của CV), số không có trong CV ("40 dự án" → [X]) và
+  // nối "A và B và C" (code đổi thành "A, B và C").
   if (prompt.includes('Write a new career objective')) {
     const title = field(data, 'Target position').replace(/^\(not stated\)$/, '');
     const matched = field(data, 'Requirements the CV already shows')
@@ -172,8 +173,8 @@ function mockJson(prompt: string): unknown {
     const skills = matched.join(en ? ' and ' : ' và ') || (en ? 'core tools' : 'các công cụ chính');
     return {
       summary: en
-        ? `Professional with 7 years of hands-on work using ${skills}, seeking the ${title || 'advertised'} position. Committed to accurate, on-time work and clear reporting for [company name].`
-        : `Ứng viên có 7 năm làm việc thực tế với ${skills}, mong muốn đảm nhận vị trí ${title || 'đang tuyển'}. Làm việc cẩn thận, đúng hạn và báo cáo rõ ràng, sẵn sàng đóng góp cho [tên công ty].`,
+        ? `Professional with 7 years of hands-on work using ${skills}, seeking the ${title || 'advertised'} position. Contributed to more than 40 projects, committed to accurate, on-time work and clear reporting for [company name].`
+        : `Ứng viên có 7 năm làm việc thực tế với ${skills}, mong muốn đảm nhận vị trí ${title || 'đang tuyển'}. Đã tham gia hơn 40 dự án, làm việc cẩn thận, đúng hạn và báo cáo rõ ràng, sẵn sàng đóng góp cho [tên công ty].`,
     };
   }
   // /translate-cv: thêm tiền tố "(EN) " / "(VI) "; tên ngắn (Excel, MISA) giữ nguyên; cố ý đổi con số

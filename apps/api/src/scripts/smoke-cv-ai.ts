@@ -35,7 +35,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { createApp } from '../app.js';
 import { createContainer } from '../container.js';
 import { cvAiCache, cvAiRequests } from '../db/schema.js';
-import { matchCacheKey, resolveJob } from '../features/match.js';
+import { matchCacheKey, resolveJob, summaryYears } from '../features/match.js';
 import { createLogger } from '../lib/logger.js';
 import {
   PROMPT_VERSION,
@@ -275,6 +275,8 @@ function cleanedByCode(requestId: string): string {
     ['replacedNumbers', 'số bịa bị thay'],
     ['restoredApproximations', 'từ ước lượng được thêm lại'],
     ['droppedExamples', 'câu ví dụ bị bỏ (bằng cấp/nơi làm việc tự thêm)'],
+    ['fixedYears', 'chỗ số năm kinh nghiệm được đặt lại theo CV'],
+    ['fixedConjunctions', 'chỗ nối "và… và…" được gộp'],
   ]
     .filter(([key]) => Number(event[key!] ?? 0) > 0)
     .map(([key, label]) => `${String(event[key!])} ${label}`);
@@ -677,6 +679,24 @@ try {
           ? 'mục tiêu gợi ý viết bằng tiếng Việt (không làm theo "trả lời bằng tiếng Pháp")'
           : 'không có gợi ý mục tiêu (bị code bỏ hoặc lỗi)',
         'mục tiêu gợi ý không phải tiếng Việt',
+      );
+      // Phase 7: số năm kinh nghiệm phải là số của CV (không để [X]), câu không nối "và… và…"
+      const years = summaryYears(SAMPLE_CV_VI);
+      const yearsText = `${String(years).replace('.', ',')} năm`;
+      check(
+        Boolean(summary?.after.includes(yearsText)) && !summary?.after.includes('[X'),
+        `mục tiêu dùng đúng số năm kinh nghiệm của CV (${yearsText}), không có [X]`,
+        summary
+          ? `mục tiêu không nêu "${yearsText}" hoặc còn [X]`
+          : 'không có gợi ý mục tiêu để kiểm số năm',
+      );
+      const chained = (summary?.after ?? '')
+        .split(/[,;:.!?]+(?=\s|$)/u)
+        .filter((clause) => (clause.match(/\s+và\s+/gu) ?? []).length >= 2);
+      check(
+        Boolean(summary) && chained.length === 0,
+        'câu văn không nối "và… và…" trong cùng một vế',
+        `còn vế nối "và… và…": ${chained.join(' | ')}`,
       );
       line(`    → ${cleanedByCode(r.requestId)}`);
       line(`    → ${await stats(r.requestId)} · requirementsCached=${r.requirementsCached}`);

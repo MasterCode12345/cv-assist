@@ -153,8 +153,8 @@ describe('provider giả lập (mock)', () => {
       expect(JSON.stringify(parsed.cv)).not.toMatch(/[\uE000-\uF8FF\u25AF]/u);
       expect(parsed.cv.basics.summary).not.toContain('\n');
 
-      // /match: mock cố ý xếp dòng giới tính/tuổi vào kỹ năng, thêm kỹ năng không có trong tin và
-      // viết số "7 năm" không có trong CV
+      // /match: mock cố ý xếp dòng giới tính/tuổi vào kỹ năng, thêm kỹ năng không có trong tin, viết
+      // sai số năm ("7 năm"), viết số không có trong CV ("40 dự án") và nối "A và B và C"
       const job = readFileSync(
         new URL('../../../../fixtures/jd-samples/vi-frontend-chen-lenh.txt', import.meta.url),
         'utf8',
@@ -174,7 +174,10 @@ describe('provider giả lập (mock)', () => {
         matched: false,
       });
       expect(match.suggestions[0]).toMatchObject({ id: 'summary' });
-      expect(match.suggestions[0]!.after).toContain('[X] năm');
+      const summary = match.suggestions[0]!.after;
+      expect(summary).toContain('3 năm làm việc'); // số năm của CV mẫu, không phải [X] hay 7
+      expect(summary).toContain('[X] dự án');
+      expect(summary).not.toMatch(/ và [^,.]* và /u);
 
       // /translate-cv: mock thêm "(EN) " và cố ý đổi số ở ô đầu tiên có số
       const translated = TranslateCvResponseSchema.parse(

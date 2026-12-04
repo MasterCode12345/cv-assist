@@ -1268,6 +1268,7 @@ try {
       excluded: root.querySelector('[data-match-excluded]')?.textContent ?? '',
       suggestions: [...root.querySelectorAll('[data-match-suggestion]')].map((e) => e.dataset.matchSuggestion),
       summary: root.querySelector('[data-match-suggestion="summary"]')?.textContent ?? '',
+      experience: root.querySelector('[data-match-group="experience"]')?.textContent ?? '',
     };
   })()`);
   check(
@@ -1293,11 +1294,19 @@ try {
       matchResult.excluded.includes('Yêu cầu này không được dùng để so khớp'),
     'giới tính, tuổi, tình trạng hôn nhân: "Yêu cầu này không được dùng để so khớp"',
   );
+  // Model giả cố ý viết sai số năm ("7 năm"), số không có trong CV ("40 dự án") và "A và B và C"
+  const cvYears = /CV: ([\d,]+) năm/u.exec(matchResult.experience)?.[1];
   check(
     matchResult.suggestions.join(',') === 'summary,skills-order,label' &&
-      matchResult.summary.includes('[X] năm'),
-    '3 gợi ý (mục tiêu, thứ tự kỹ năng, chức danh); số "7 năm" không có trong CV thành [X]',
+      Boolean(cvYears) &&
+      matchResult.summary.includes(`${cvYears} năm làm việc`) &&
+      !matchResult.summary.includes('[X] năm') &&
+      matchResult.summary.includes('[X] dự án') &&
+      !/ và [^,.]* và /u.test(matchResult.summary),
+    `3 gợi ý (mục tiêu, thứ tự kỹ năng, chức danh); mục tiêu dùng đúng số năm của CV (${cvYears} năm, không phải [X] hay 7), số "40 dự án" không có trong CV thành [X], không nối "và… và…"`,
   );
+  // Ảnh chụp dùng cho tài liệu (docs/cv-assist/screenshots): chờ toast "Đã nạp CV mẫu" tắt
+  await waitFor(`!document.querySelector('[data-sonner-toast]')`, 'toast cũ tắt trước khi chụp');
   await shot('19-match-result');
   const skillsOrder = async () => {
     const t = await text(PREVIEW);

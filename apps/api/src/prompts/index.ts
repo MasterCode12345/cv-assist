@@ -180,17 +180,20 @@ export function renderPromptsForLock(): string {
   parts.push(stableStringify(matchRequirementsPrompt.build({ jobText: '{job}' })));
   for (const language of LANGUAGES) {
     const cv = { ...LOCK_REVIEW_CV, language };
-    parts.push(
-      stableStringify(
-        matchSummaryPrompt.build({
-          cvText: renderReviewCv(cv).text,
-          language,
-          jobTitle: '{title}',
-          matched: ['{matched}'],
-          missing: ['{missing}'],
-        }),
-      ),
-    );
+    for (const yearsOfExperience of [3, null]) {
+      parts.push(
+        stableStringify(
+          matchSummaryPrompt.build({
+            cvText: renderReviewCv(cv).text,
+            language,
+            jobTitle: '{title}',
+            yearsOfExperience,
+            matched: ['{matched}'],
+            missing: ['{missing}'],
+          }),
+        ),
+      );
+    }
     parts.push(
       stableStringify(
         translateCvPrompt.build({

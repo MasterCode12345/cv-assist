@@ -2,6 +2,16 @@
 
 Mỗi lần đổi prompt: tăng `PROMPT_VERSION` trong `version.ts`, ghi một dòng ở đây, chạy `npm run prompts:lock`.
 
+## 2026-12-04.4
+
+- `matchSummaryPrompt` (Phase 7):
+  - Đầu dữ liệu có thêm dòng `Years of experience` do code tính: số năm tự khai ở định hướng, chưa có thì cộng từ ngày làm việc (`cvYearsOfExperience`), dưới 1 năm thì "(not known)". Câu đầu phải nêu đúng số này ("3 năm kinh nghiệm"), không viết số năm khác hay chỗ trống `[X]`; chưa rõ số năm thì không nêu.
+  - Văn phong: câu tự nhiên, không nối "và … và …" trong một vế; liệt kê từ ba mục trở lên thì dùng dấu phẩy và một "và" cuối.
+- Code (không phải prompt), `services/summary-guard.ts`:
+  - `fixYearsOfExperience`: "… năm kinh nghiệm / làm việc" (kể cả `[X] năm`, `[số năm] kinh nghiệm`, "7+ năm") luôn được đặt lại thành số năm của CV. Số năm này được thêm vào danh sách số hợp lệ của lớp chặn số, nên số năm tính từ ngày làm việc không bị đổi thành `[X]`.
+  - `joinChainedConjunctions`: "A và B và C" trong cùng một vế thành "A, B và C" ("and" với CV tiếng Anh).
+  - Log `cv_ai_output_cleaned` có thêm `fixedYears`, `fixedConjunctions`.
+
 ## 2026-12-04.3
 
 - `translateCvPrompt`: làm rõ câu "ô đã là ngôn ngữ đích, hoặc là tên, công cụ thì trả nguyên" (câu cũ dễ hiểu nhầm với ô vừa có chữ vừa có tên công nghệ, ví dụ "… bằng React và TypeScript"). Câu mới: dịch mọi ô có chữ của ngôn ngữ khác, kể cả đoạn dài như mục tiêu; ô có tên riêng bên trong vẫn phải dịch phần chữ còn lại; chỉ trả nguyên khi cả ô đã là ngôn ngữ đích hoặc chỉ là một tên, công cụ, công nghệ. Đây là phòng ngừa: smoke thật bản .2 vẫn dịch đúng mọi ô.

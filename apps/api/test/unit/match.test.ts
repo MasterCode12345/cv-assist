@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import { ErrorResponseSchema, HEADERS, MatchResponseSchema, matchCv } from '@cv-assist/cv-schema';
 import { SAMPLE_CV_VI } from '@cv-assist/cv-schema/samples';
 import { describe, expect, it, vi } from 'vitest';
-import { checkMatchSummary, cleanRequirements, resolveJob } from '../../src/features/match.js';
+import {
+  checkMatchSummary,
+  cleanRequirements,
+  resolveJob,
+  summaryYears,
+} from '../../src/features/match.js';
 import type { MatchRequirementsLlmOutput } from '../../src/prompts/index.js';
 import { createAiTestContext, postJson, withServer } from '../helpers/app.js';
 import {
@@ -127,7 +132,7 @@ describe('checkMatchSummary', () => {
   const requirements = cleanRequirements(FRONTEND_EXTRACTION, FRONTEND_JOB).requirements;
   const result = matchCv(SAMPLE_CV_VI, requirements);
   const sources = [SAMPLE_CV_VI.basics.summary, ...SAMPLE_CV_VI.work[0]!.highlights];
-  const context = { cv: SAMPLE_CV_VI, sources, result, requirements };
+  const context = { cv: SAMPLE_CV_VI, sources, result, requirements, years: null };
 
   it('nhắc kỹ năng CV chưa có (kể cả do câu chèn lệnh) thì bỏ cả câu', () => {
     expect(checkMatchSummary(`${GOOD_SUMMARY} Thành thạo Kubernetes và GraphQL.`, context)).toEqual(
@@ -137,11 +142,12 @@ describe('checkMatchSummary', () => {
 
   it('số không có trong CV thành [X]; tự thêm bằng cấp thì bỏ; trùng mục tiêu cũ thì bỏ', () => {
     const numbers = checkMatchSummary(
-      'Lập trình viên Frontend với 7 năm kinh nghiệm React và TypeScript, mong muốn đảm nhận vị trí mới.',
+      'Lập trình viên Frontend với 7 năm kinh nghiệm React và TypeScript, từng làm 40 dự án.',
       context,
     );
-    expect(numbers).toMatchObject({ ok: true, replacedNumbers: 1 });
+    expect(numbers).toMatchObject({ ok: true, replacedNumbers: 2, fixedYears: 0 });
     expect(numbers.ok && numbers.text).toContain('[X] năm');
+    expect(numbers.ok && numbers.text).toContain('[X] dự án');
     expect(
       checkMatchSummary('Thạc sĩ Khoa học máy tính, thành thạo React và TypeScript.', context),
     ).toMatchObject({ ok: false, reason: 'credential' });
@@ -149,6 +155,54 @@ describe('checkMatchSummary', () => {
       ok: false,
       reason: 'same',
     });
+  });
+
+  it('số năm kinh nghiệm luôn là số của CV (kể cả khi CV chỉ có ngày làm việc); "và… và…" được gộp', () => {
+    const withYears = { ...context, years: 3 };
+    // Model viết sai số năm và nối "và … và …": code sửa, không để [X]
+    const fixed = checkMatchSummary(
+      'Lập trình viên Frontend với 5 năm kinh nghiệm làm việc với React và TypeScript và Next.js, mong muốn đóng góp cho [tên công ty].',
+      withYears,
+    );
+    expect(fixed).toEqual({
+      ok: true,
+      text: 'Lập trình viên Frontend với 3 năm kinh nghiệm làm việc với React, TypeScript và Next.js, mong muốn đóng góp cho [tên công ty].',
+      replacedNumbers: 1,
+      fixedYears: 1,
+      fixedConjunctions: 1,
+    });
+    // Số năm không xuất hiện trong chữ của CV (chỉ tính từ ngày làm việc) vẫn được giữ, không thành [X]
+    const fromDates = checkMatchSummary(
+      'Lập trình viên Frontend có 4 năm kinh nghiệm với React, TypeScript.',
+      { ...context, years: 4, sources: [SAMPLE_CV_VI.work[0]!.highlights[0]!] },
+    );
+    expect(fromDates).toMatchObject({ ok: true, replacedNumbers: 0, fixedYears: 0 });
+    expect(fromDates.ok && fromDates.text).toContain('4 năm kinh nghiệm');
+    // Model để chỗ trống cho số năm → điền số của CV
+    expect(
+      checkMatchSummary('Lập trình viên Frontend với [số năm] kinh nghiệm React.', withYears),
+    ).toMatchObject({ ok: true, text: 'Lập trình viên Frontend với 3 năm kinh nghiệm React.' });
+  });
+});
+
+describe('summaryYears', () => {
+  it('số năm tự khai; chưa có thì cộng từ ngày làm việc; dưới 1 năm thì không nêu', () => {
+    expect(summaryYears(SAMPLE_CV_VI)).toBe(3);
+    const noTarget = {
+      ...SAMPLE_CV_VI,
+      target: { ...SAMPLE_CV_VI.target, yearsOfExperience: null },
+    };
+    expect(summaryYears(noTarget, new Date('2023-09-15'))).toBe(2.5);
+    expect(
+      summaryYears(
+        {
+          ...noTarget,
+          work: [{ ...SAMPLE_CV_VI.work[1]!, startDate: '2024-01', endDate: '2024-03' }],
+        },
+        new Date('2024-06-01'),
+      ),
+    ).toBeNull();
+    expect(summaryYears({ ...noTarget, work: [] })).toBeNull();
   });
 });
 

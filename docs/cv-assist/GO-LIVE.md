@@ -9,6 +9,7 @@
 - [ ] Tạo **key trả phí** trong một project riêng cho môi trường thật (không dùng chung project với key thử).
 - [ ] Trong Google Cloud Billing (hoặc trang billing của provider khác) đặt **ngân sách tháng** và **cảnh báo chi phí** (ví dụ ở mức 50%, 90%, 100%), gửi về email hoặc kênh của người trực.
 - [ ] Đặt `CV_AI_FREE_TIER=false`. Biến này chỉ đổi phần hiển thị: cảnh báo "không tải CV thật" ở màn Up CV sẽ ẩn đi. Nó **không** đổi được loại key: key thật phải là key trả phí.
+- [ ] Khi ước tính ngân sách: mỗi lượt là một lần bấm của người dùng, nhưng một lượt `/match` gọi model tối đa 2 lần (trích yêu cầu của tin, được cache theo tin; và viết mục tiêu). `/parse` và `/translate-cv` gửi nhiều token nhất (cả CV).
 - [ ] Đối chiếu lại bảng giá trong `apps/api/src/config/model-prices.ts` với trang giá của provider, sửa `MODEL_PRICES_CHECKED_AT`. Model nào chưa có giá thì trang `/admin/ai` sẽ ghi "chưa có giá". Chi phí ở đó chỉ là **ước tính**; số chính xác là hóa đơn của provider.
 
 ## 2. Dọn key thử và tạo khóa mới
@@ -24,7 +25,7 @@
 - [ ] `npm run cv-ai:check`: xác nhận key hợp lệ và model trong `.env` tồn tại.
 - [ ] `npm run cv-ai:probe -- --models=<model chính>,<model nhanh>`: mỗi model tốn **một** lượt. Xem lỗi 429/503, thời gian phản hồi và số token. Giới hạn của key trả phí khác key miễn phí, nên kết quả có thể khác lúc phát triển.
 - [ ] Chốt `CV_AI_MODEL` và `CV_AI_MODEL_FAST` theo kết quả probe. Nếu đổi model, cập nhật bảng giá ở mục 1.
-- [ ] `npm run smoke:cv-ai`: gọi model thật qua từng endpoint AI (trừ `/parse`) bằng dữ liệu giả (9 bước, khoảng 10 lượt). Không bước nào lỗi; đọc lại chất lượng tiếng Việt.
+- [ ] `npm run smoke:cv-ai`: gọi model thật qua từng endpoint AI (trừ `/parse`) bằng dữ liệu giả (11 bước, khoảng 13 lượt). Không bước nào lỗi và mọi dòng "Kiểm tra" đều ✔ (gồm: `/match` bỏ qua câu chèn lệnh, không dùng yêu cầu tuổi/giới tính/hôn nhân, mục tiêu dùng đúng số năm của CV; `/translate-cv` giữ số, tên riêng, chỗ trống `[ ]`). Đọc lại chất lượng tiếng Việt.
 - [ ] `npm run eval:cv-ai`: đo `/parse` trên 8 CV giả trong `fixtures/` (8 lượt). Ghi lại tỉ lệ đúng làm mốc cho mục 4.
 
 ## 4. Đo chất lượng trên CV thật
@@ -38,6 +39,8 @@
 - [ ] Kết quả in ra terminal có giá trị từng trường, nên **không** dán vào chat, ticket hay kênh chung. Chỉ báo cáo tỉ lệ đúng theo trường.
 - [ ] Đặt ngưỡng chấp nhận cùng sản phẩm (ví dụ: email, SĐT, ngày đúng ≥ 95%; tổng ≥ 85%). Trường nào thấp thì sửa prompt (`npm run prompts:lock`, ghi CHANGELOG), chạy lại eval.
 - [ ] Xóa bộ CV kiểm thử khi xong, theo cam kết với chủ CV.
+- [ ] `/match` với 10–20 **tin tuyển dụng thật** của vnejob (đã đăng công khai, không chứa dữ liệu cá nhân) và một CV giả trong `fixtures/`: kiểm tên vị trí, kỹ năng bắt buộc / nên có, số năm, bằng cấp; mọi yêu cầu về tuổi, giới tính, ngoại hình, hôn nhân phải nằm trong "không dùng để so khớp". Tin nào trích sai thì ghi lại để sửa prompt `match-requirements`.
+- [ ] `/translate-cv` với 3–5 CV thật đã ẩn danh ở trên (vi → en và en → vi): đọc lại bản dịch, đếm số ô bị "giữ bản gốc" và lý do.
 
 ## 5. Pháp lý và quyền riêng tư
 
@@ -46,12 +49,13 @@
 - [ ] Duyệt **câu xin đồng ý** trước khi tải CV. Bản demo đang dùng câu tạm trong `apps/web/src/components/cv-ai/parse-cv-dialog.tsx` (`CONSENT_TEXT`):
       "Tôi đồng ý để hệ thống xử lý nội dung CV này nhằm bóc tách thông tin vào trình soạn. File chỉ được đọc trong bộ nhớ, không được lưu lại sau khi xử lý."
 - [ ] Cập nhật **chính sách quyền riêng tư** của vnejob. Thông tin kỹ thuật để pháp lý dùng:
-  - Nội dung CV được gửi tới nhà cung cấp LLM (tên provider, khu vực xử lý dữ liệu) khi người dùng bấm các nút AI hoặc tải CV lên.
+  - Nội dung CV được gửi tới nhà cung cấp LLM (tên provider, khu vực xử lý dữ liệu) khi người dùng bấm các nút AI hoặc tải CV lên. Với `/review`, `/match`, `/translate-cv`, CV gửi đi đã bỏ họ tên, email, SĐT, địa chỉ và ảnh; `/match` gửi thêm nội dung tin tuyển dụng người dùng dán vào. `/parse` gửi cả file vì cần bóc tách chính các thông tin đó.
   - File tải lên chỉ xử lý trong bộ nhớ, không lưu.
   - cv-assist chỉ ghi số liệu meta (tính năng, model, token, thời gian, mã lỗi, id người dùng nội bộ), không ghi nội dung CV, email, SĐT.
   - Số liệu meta và phản hồi "Dùng/Bỏ" được giữ `CV_AI_LOG_RETENTION_DAYS` ngày (mặc định 90).
 - [ ] Xác nhận **điều khoản dữ liệu của provider ở gói trả phí** (có dùng dữ liệu để huấn luyện không, thời gian provider giữ dữ liệu, có cần ký thỏa thuận xử lý dữ liệu không) và việc chuyển dữ liệu ra nước ngoài theo quy định Việt Nam về bảo vệ dữ liệu cá nhân.
 - [ ] Pháp lý chốt thời gian giữ dữ liệu, rồi đặt `CV_AI_LOG_RETENTION_DAYS` theo đó.
+- [ ] Pháp lý và sản phẩm xác nhận danh sách yêu cầu **không dùng để so khớp** ở `/match` (hiện là tuổi, giới tính, ngoại hình/chiều cao/cân nặng, tình trạng hôn nhân; `findUnfairRequirements` trong cv-schema) và câu hiển thị "Yêu cầu này không được dùng để so khớp". Cân nhắc có nên nhắc nhà tuyển dụng khi tin chứa các yêu cầu này hay không.
 
 ## 6. Vận hành
 

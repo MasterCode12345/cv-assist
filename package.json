@@ -34,7 +34,8 @@
     "openapi:generate": "npm run build:schema && npm run openapi:generate -w @cv-assist/api",
     "prompts:lock": "npm run build:schema && npm run prompts:lock -w @cv-assist/api",
     "e2e": "node --env-file-if-exists=.env e2e/editor-flow.mjs",
-    "fixtures:build": "node scripts/build-fixtures.mjs"
+    "fixtures:build": "node scripts/build-fixtures.mjs",
+    "docs:screenshots": "node scripts/copy-screenshots.mjs"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

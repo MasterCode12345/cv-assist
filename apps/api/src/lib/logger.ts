@@ -44,6 +44,9 @@ export const LOG_FIELDS = [
   // /translate-cv: số ô giữ bản gốc và mã lý do dạng "numbers:1,names:2"
   'keptItems',
   'keptReasons',
+  // /match: số chỗ code sửa số năm kinh nghiệm / gộp chuỗi "và… và…" trong mục tiêu do AI viết
+  'fixedYears',
+  'fixedConjunctions',
   'port',
 ] as const;
 export type LogField = (typeof LOG_FIELDS)[number];

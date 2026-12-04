@@ -7,7 +7,7 @@ Repo gồm:
 - `apps/web`: bản demo Next.js mô phỏng trình soạn CV. Các component AI được viết tách riêng để chép sang dự án khác.
 - `packages/cv-schema`: schema Zod dùng chung cho CV và cho input/output của mọi endpoint.
 
-Tài liệu: [SPEC](docs/cv-assist/SPEC.md) · [PLAN](docs/cv-assist/PLAN.md) · [INTEGRATION](docs/cv-assist/INTEGRATION.md) · [GO-LIVE](docs/cv-assist/GO-LIVE.md) · [OpenAPI](docs/cv-assist/openapi.json)
+Tài liệu: [ARCHITECTURE](docs/cv-assist/ARCHITECTURE.md) · [INTEGRATION](docs/cv-assist/INTEGRATION.md) · [GO-LIVE](docs/cv-assist/GO-LIVE.md) · [DEMO](docs/cv-assist/DEMO.md) · [REVIEW](docs/cv-assist/REVIEW.md) · [CHANGELOG](CHANGELOG.md) · [SPEC](docs/cv-assist/SPEC.md) · [PLAN](docs/cv-assist/PLAN.md) · [OpenAPI](docs/cv-assist/openapi.json) · [ảnh chụp màn hình](docs/cv-assist/screenshots/)
 
 **Module làm được gì** (chi tiết từng endpoint ở [INTEGRATION.md](docs/cv-assist/INTEGRATION.md) §5):
 
@@ -33,6 +33,29 @@ Mọi kết quả của model đều được code kiểm lại (số liệu b�
 > - **Khi chưa có key trả phí: chỉ test bằng CV giả trong `fixtures/`. Tuyệt đối không dùng CV thật**, kể cả CV của chính mình.
 > - Đặt ngân sách (budget) và cảnh báo chi phí trong Google Cloud Billing cho project chứa key trước khi bật `CV_AI_ENABLED`.
 > - Không log, không commit nội dung CV, email hay số điện thoại thật.
+
+## Chạy thử trong 5 phút (model giả, không cần key)
+
+Cần Node.js ≥ 22.13 và Docker Desktop đang chạy. Model giả trả nội dung mẫu, không gọi mạng, không tốn lượt.
+
+```bash
+npm install
+cp .env.example .env
+# Tự sinh khóa dịch vụ (giữa BFF và api) vào .env:
+node -e "const fs=require('fs'),f='.env';fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace(/^CV_AI_SERVICE_API_KEY=.*$/m,'CV_AI_SERVICE_API_KEY='+require('crypto').randomBytes(32).toString('hex')))"
+npm run db:up && npm run db:migrate
+CV_AI_PROVIDER=mock CV_AI_MODEL=mock-main CV_AI_MODEL_FAST=mock-fast npm run dev
+```
+
+Mở <http://localhost:3001/tao-cv> rồi thử theo thứ tự:
+
+1. **"AI hỗ trợ tạo CV"** → chọn ngành, chuyên môn → "Tiếp tục với AI" → chọn gợi ý.
+2. ⋯ → **"Up CV có sẵn"** với `fixtures/cv-samples/vi-2cot-marketing.pdf` → màn xem lại → áp dụng.
+3. **"Kiểm tra CV"**: điểm do code tính → "Nhận góp ý từ AI".
+4. ⋯ → **"So với tin tuyển dụng"**: dán nội dung `fixtures/jd-samples/vi-frontend-chen-lenh.txt`.
+5. Đổi **Ngôn ngữ CV** sang English → toast "Dịch toàn bộ CV bằng AI".
+
+Muốn xem trang thống kê `/admin/ai` thì đặt thêm `CV_ADMIN_KEY` (≥ 24 ký tự, khác khóa dịch vụ) và `ADMIN_PASSWORD` (≥ 8 ký tự) trong `.env`. Muốn dùng model thật thì điền `GOOGLE_GENERATIVE_AI_API_KEY` và chạy `npm run dev` không kèm các biến `CV_AI_*` ở trên (xem quy định dữ liệu bên dưới). Kịch bản demo đầy đủ: [DEMO.md](docs/cv-assist/DEMO.md).
 
 ## Yêu cầu
 
@@ -160,7 +183,7 @@ npm run e2e
   - bản in mẫu 2 cột: khối nền cột bên lặp ở mọi trang;
   - bố cục ở 1000px và 390px (có panel Kiểm tra CV trong tab Xem trước); ở 390px còn tải ảnh chụp CV từ `/tao-cv` để tạo bản nháp mới;
   - `/admin/ai`: sai mật khẩu bị chặn; đúng mật khẩu thấy số liệu, biểu đồ, tooltip; lọc theo tính năng; trang không chứa khóa hay mật khẩu; 390px không tràn; đăng xuất. Cần `CV_ADMIN_KEY` và `ADMIN_PASSWORD` trong `.env`.
-- In ✔/✘ từng bước; ảnh chụp lưu ở `e2e/output/` (không commit). Thoát với mã 1 nếu có bước không đạt, có lỗi console, hoặc có **cảnh báo** console (Chrome chạy với lớp trợ năng để bắt được cảnh báo kiểu "Blocked aria-hidden…").
+- In ✔/✘ từng bước; ảnh chụp lưu ở `e2e/output/` (không commit). `npm run docs:screenshots` chép các ảnh chính sang `docs/cv-assist/screenshots/` (có commit, dùng cho tài liệu và demo). Thoát với mã 1 nếu có bước không đạt, có lỗi console, hoặc có **cảnh báo** console (Chrome chạy với lớp trợ năng để bắt được cảnh báo kiểu "Blocked aria-hidden…").
 - Bước kiểm cảnh báo key miễn phí chỉ chạy khi dev server bật `CV_AI_FREE_TIER=true`.
 - Cần Chrome hoặc Chromium. Biến tùy chọn: `CHROME_PATH`, `E2E_BASE_URL` (mặc định `http://localhost:$WEB_PORT`), `E2E_OUTPUT`.
 - Kịch bản dựa vào nội dung của model giả. Nếu web đang dùng model thật, script dừng ngay sau request AI đầu tiên (tốn tối đa 1 lượt).
@@ -272,7 +295,7 @@ fixtures/jd-samples/ tin tuyển dụng giả (có yêu cầu không công bằn
 scripts/             build-fixtures.mjs (sinh lại fixtures)
 docker/              script khởi tạo Postgres (tạo database test)
 e2e/                 E2E trình duyệt (Chrome DevTools Protocol), ảnh chụp ở e2e/output/
-docs/cv-assist/      SPEC, PLAN, INTEGRATION, GO-LIVE, openapi.json
+docs/cv-assist/      ARCHITECTURE, INTEGRATION, GO-LIVE, DEMO, REVIEW, SPEC, PLAN, openapi.json, screenshots/
 ```
 
 ## Ghi chú phiên bản

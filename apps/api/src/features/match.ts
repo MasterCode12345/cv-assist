@@ -7,6 +7,7 @@ import {
   cleanText,
   codeMatchSuggestions,
   containsTokens,
+  cvYearsOfExperience,
   matchCv,
   matchTokens,
   separateUnfairRequirements,
@@ -38,6 +39,11 @@ import {
 } from '../services/credential-guard.js';
 import { collectNumberKeys, guardNumbers } from '../services/number-guard.js';
 import { setQuotaHeaders } from '../services/quota.js';
+import {
+  fixYearsOfExperience,
+  formatYears,
+  joinChainedConjunctions,
+} from '../services/summary-guard.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
 import type { FeatureDeps } from './deps.js';
 import { cleanSkillName } from './skills.js';
@@ -173,13 +179,29 @@ const isEmpty = (r: JobRequirements) =>
 // ---- Bước 3: mục tiêu nghề nghiệp do AI viết -----------------------------------------------------
 
 export type SummaryCheck =
-  | { ok: true; text: string; replacedNumbers: number }
+  | {
+      ok: true;
+      text: string;
+      replacedNumbers: number;
+      fixedYears: number;
+      fixedConjunctions: number;
+    }
   | { ok: false; reason: 'empty' | 'missing-skill' | 'credential' | 'same' };
 
 /**
- * Kiểm mục tiêu nghề nghiệp do AI viết: số không có trong CV thành [X]; tự thêm bằng cấp hay loại
- * nơi làm việc thì bỏ; nhắc kỹ năng / yêu cầu CV CHƯA có thì bỏ (không để người dùng tự nhận kỹ năng
- * mình không có); trùng mục tiêu hiện tại thì bỏ.
+ * Số năm kinh nghiệm đưa cho model và dùng để sửa câu: dưới 1 năm thì không nêu (để model không
+ * viết "0,5 năm kinh nghiệm").
+ */
+export const summaryYears = (cv: Cv, now?: Date): number | null => {
+  const years = cvYearsOfExperience(cv, now);
+  return years !== null && years >= 1 ? years : null;
+};
+
+/**
+ * Kiểm mục tiêu nghề nghiệp do AI viết: số không có trong CV thành [X]; số năm kinh nghiệm luôn là
+ * số của CV (`years`, không để [X] hay số khác); "A và B và C" thành "A, B và C"; tự thêm bằng cấp hay
+ * loại nơi làm việc thì bỏ; nhắc kỹ năng / yêu cầu CV CHƯA có thì bỏ (không để người dùng tự nhận kỹ
+ * năng mình không có); trùng mục tiêu hiện tại thì bỏ.
  */
 export function checkMatchSummary(
   raw: string,
@@ -188,12 +210,18 @@ export function checkMatchSummary(
     sources: readonly string[];
     result: MatchResult;
     requirements: JobRequirements;
+    years: number | null;
   },
 ): SummaryCheck {
   let text = cleanText(raw).slice(0, LIMITS.summary).trim();
   if (!text) return { ok: false, reason: 'empty' };
-  const guarded = guardNumbers(text, collectNumberKeys(context.sources));
-  text = guarded.text;
+  const language = context.cv.language;
+  const allowed = [...context.sources];
+  if (context.years !== null) allowed.push(formatYears(context.years, language));
+  const guarded = guardNumbers(text, collectNumberKeys(allowed));
+  const years = fixYearsOfExperience(guarded.text, context.years, language);
+  const joined = joinChainedConjunctions(years.text, language);
+  text = joined.text;
   if (
     findUnsupportedCredentials(text, context.sources).length > 0 ||
     findUnsupportedWorkplaceTypes(text, context.sources).length > 0
@@ -213,7 +241,13 @@ export function checkMatchSummary(
   if (foldDiacritics(text) === foldDiacritics(context.cv.basics.summary)) {
     return { ok: false, reason: 'same' };
   }
-  return { ok: true, text, replacedNumbers: guarded.replaced };
+  return {
+    ok: true,
+    text,
+    replacedNumbers: guarded.replaced,
+    fixedYears: years.fixed,
+    fixedConjunctions: joined.fixed,
+  };
 }
 
 const addUsage = (a: TokenUsage, b: TokenUsage): TokenUsage => ({
@@ -307,6 +341,7 @@ export function matchHandler(deps: FeatureDeps): RequestHandler {
     const rendered = renderReviewCv(cv);
     let summaryCall: StructuredResult<{ summary: string }> | null = null;
     const hasFacts = rendered.sources.length >= 2;
+    const years = summaryYears(cv);
     if (hasFacts) {
       try {
         summaryCall = await ai.generateStructured({
@@ -318,6 +353,7 @@ export function matchHandler(deps: FeatureDeps): RequestHandler {
             cvText: rendered.text,
             language: cv.language,
             jobTitle: requirements.jobTitle,
+            yearsOfExperience: years,
             matched: result.keywords.filter((k) => k.matched).map((k) => k.name),
             missing: result.keywords.filter((k) => !k.matched).map((k) => k.name),
           }),
@@ -327,6 +363,7 @@ export function matchHandler(deps: FeatureDeps): RequestHandler {
           sources: rendered.sources,
           result,
           requirements,
+          years,
         });
         if (check.ok) {
           suggestions.unshift({
@@ -342,12 +379,16 @@ export function matchHandler(deps: FeatureDeps): RequestHandler {
             after: check.text,
           });
         }
-        if (!check.ok || check.replacedNumbers > 0) {
+        if (!check.ok || check.replacedNumbers + check.fixedYears + check.fixedConjunctions > 0) {
           deps.logger.info('cv_ai_output_cleaned', {
             requestId,
             feature: 'match',
             ...(check.ok
-              ? { replacedNumbers: check.replacedNumbers }
+              ? {
+                  replacedNumbers: check.replacedNumbers,
+                  fixedYears: check.fixedYears,
+                  fixedConjunctions: check.fixedConjunctions,
+                }
               : { droppedItems: 1, reason: check.reason }),
           });
         }
