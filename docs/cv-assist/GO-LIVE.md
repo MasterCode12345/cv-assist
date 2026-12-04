@@ -61,7 +61,7 @@
 
 - [ ] `npm run db:migrate` trên database thật.
 - [ ] Lên lịch `npm run db:prune` chạy mỗi ngày (cron hoặc Kubernetes CronJob, xem README mục "Giữ và xóa dữ liệu"). Chạy thử `npm run db:prune -- --dry-run` một lần trước.
-- [ ] `NODE_ENV=production`: provider `mock` bị chặn, log không in stack trace.
+- [ ] `NODE_ENV=production` cho api (`npm start` của api không tự đặt; không đặt thì mặc định là `development`): provider `mock` bị chặn, không in stack của lỗi ra stderr. Web tự chạy `production` khi `next build` / `next start` (cookie có `secure`). Ở mọi môi trường, stack in ra (chỉ khi `development`) đều đã bỏ message của lỗi, vì message có thể chứa dữ liệu người dùng.
 - [ ] Giám sát `GET /health` (gửi kèm `x-api-key`): trả 503 khi mất kết nối database.
 - [ ] Chốt `CV_AI_DAILY_LIMIT_PER_USER` theo ngân sách (mặc định 30 lượt mỗi người mỗi ngày).
 - [ ] Thử một lượt trên môi trường thật với tài khoản nội bộ, rồi kiểm tra log api **không** có nội dung CV, email, SĐT hay khóa.

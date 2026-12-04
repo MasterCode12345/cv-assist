@@ -31,6 +31,15 @@ export function toAppError(error: unknown): AppError {
   return new AppError('INTERNAL_ERROR');
 }
 
+/**
+ * Stack để in khi phát triển, BỎ message: message của lỗi có thể chứa dữ liệu người dùng (lỗi query
+ * của drizzle ghi cả tham số, tức nội dung CV). Chỉ giữ tên lỗi và các dòng "at …".
+ */
+export function stackWithoutMessage(error: Error): string {
+  const frames = (error.stack ?? '').split('\n').filter((line) => /^\s+at\s/u.test(line));
+  return [error.name, ...frames].join('\n');
+}
+
 export const notFound: RequestHandler = (_req, _res, next) => {
   next(new AppError('NOT_FOUND'));
 };
@@ -48,9 +57,16 @@ export interface ErrorHandlerOptions {
  * hay object lỗi gốc (có thể mang dữ liệu người dùng hoặc prompt).
  */
 export function errorHandler(options: ErrorHandlerOptions): ErrorRequestHandler {
-  return (error: unknown, req, res, next) => {
+  return (error: unknown, req, res, _next) => {
     if (res.headersSent) {
-      next(error);
+      // Đang stream (ví dụ /summary) thì không trả JSON được nữa. Không chuyển cho handler mặc định
+      // của Express vì nó in nguyên object lỗi ra stderr: chỉ log meta rồi đóng kết nối.
+      options.logger.error('request_failed_after_headers', {
+        requestId: res.locals.requestId,
+        route: req.originalUrl.split('?')[0] ?? '',
+        errorName: error instanceof Error ? error.name : typeof error,
+      });
+      res.destroy();
       return;
     }
     const appError = toAppError(error);
@@ -62,7 +78,9 @@ export function errorHandler(options: ErrorHandlerOptions): ErrorRequestHandler 
         errorCode: appError.code,
         errorName: error instanceof Error ? error.name : typeof error,
       });
-      if (options.printUnexpectedStack && error instanceof Error) console.error(error.stack);
+      if (options.printUnexpectedStack && error instanceof Error) {
+        console.error(stackWithoutMessage(error));
+      }
     }
     const body: ErrorResponse = {
       error: {

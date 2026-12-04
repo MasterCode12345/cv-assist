@@ -22,7 +22,7 @@ import {
 import { AiTextareaField } from '@/components/cv-ai/ai-text-field';
 import { resizeAvatarToDataUrl } from '@/lib/image';
 import { useEditorCv } from '../editor-context';
-import { Field, TextField } from '../fields';
+import { Field, TextField, hintId } from '../fields';
 
 const NO_GENDER = 'none';
 
@@ -88,7 +88,7 @@ export function PersonalForm({
             onChange({ gender: value === NO_GENDER ? null : (value as Gender) })
           }
         >
-          <SelectTrigger id={genderId} className="w-full">
+          <SelectTrigger id={genderId} aria-describedby={hintId(genderId)} className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

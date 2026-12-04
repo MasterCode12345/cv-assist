@@ -183,26 +183,82 @@ describe('checkMatchSummary', () => {
       checkMatchSummary('Lập trình viên Frontend với [số năm] kinh nghiệm React.', withYears),
     ).toMatchObject({ ok: true, text: 'Lập trình viên Frontend với 3 năm kinh nghiệm React.' });
   });
+
+  it('cụm số năm sau câu đầu: giữ nếu CV có ghi "N năm", không thì [X] (không đổi thành tổng)', () => {
+    const lead = { ...SAMPLE_CV_VI.work[0]!, highlights: ['Dẫn dắt nhóm 4 người trong 2 năm.'] };
+    const cv = { ...SAMPLE_CV_VI, work: [lead, SAMPLE_CV_VI.work[1]!] };
+    const withLead = { ...context, cv, years: 3, sources: [...sources, lead.highlights[0]!] };
+    const text =
+      'Lập trình viên Frontend với 3 năm kinh nghiệm React, trong đó 2 năm kinh nghiệm dẫn dắt nhóm.';
+    expect(checkMatchSummary(text, withLead)).toMatchObject({ ok: true, text, fixedYears: 0 });
+    // CV mẫu có số 2 ("2 thực tập sinh") nhưng không có "2 năm": không được tự nhận 2 hay 3 năm dẫn dắt
+    expect(checkMatchSummary(text, { ...context, years: 3 })).toMatchObject({
+      ok: true,
+      text: 'Lập trình viên Frontend với 3 năm kinh nghiệm React, trong đó [X] năm kinh nghiệm dẫn dắt nhóm.',
+      fixedYears: 1,
+    });
+  });
 });
 
 describe('summaryYears', () => {
-  it('số năm tự khai; chưa có thì cộng từ ngày làm việc; dưới 1 năm thì không nêu', () => {
-    expect(summaryYears(SAMPLE_CV_VI)).toBe(3);
+  // Mục tiêu không ghi số năm, không có định hướng: chỉ còn ngày làm việc
+  const noStated = {
+    ...SAMPLE_CV_VI,
+    target: { ...SAMPLE_CV_VI.target, yearsOfExperience: null },
+    basics: { ...SAMPLE_CV_VI.basics, summary: 'Lập trình viên Frontend thích làm sản phẩm.' },
+  };
+  const withTarget = (years: number) => ({
+    ...noStated,
+    target: { ...noStated.target, yearsOfExperience: years },
+  });
+
+  it('ưu tiên số năm CV ghi trong mục tiêu, hơn định hướng và ngày làm việc', () => {
+    // CV mẫu ghi "3 năm kinh nghiệm"; ngày làm việc cộng lại (tới 2026-12) là 5,5 năm
+    expect(summaryYears(SAMPLE_CV_VI, new Date('2026-12-04'))).toBe(3);
     const noTarget = {
       ...SAMPLE_CV_VI,
       target: { ...SAMPLE_CV_VI.target, yearsOfExperience: null },
     };
-    expect(summaryYears(noTarget, new Date('2023-09-15'))).toBe(2.5);
+    expect(summaryYears(noTarget, new Date('2026-12-04'))).toBe(3);
+    const en = {
+      ...SAMPLE_CV_VI,
+      basics: { ...SAMPLE_CV_VI.basics, summary: 'Analyst with 5+ years of experience.' },
+    };
+    expect(summaryYears(en)).toBe(5);
+  });
+
+  it('giống số hộp thoại so khớp hiển thị (matchCv.cvYears)', () => {
+    const job = cleanRequirements(FRONTEND_EXTRACTION, FRONTEND_JOB).requirements;
+    const now = new Date('2026-12-04');
+    for (const cv of [SAMPLE_CV_VI, noStated, withTarget(3)]) {
+      expect(summaryYears(cv, now)).toBe(matchCv(cv, job, { now }).cvYears);
+    }
+  });
+
+  it('không ghi trong mục tiêu: số tự khai ở định hướng, rồi ngày làm việc; dưới 1 năm thì không nêu', () => {
+    expect(summaryYears(withTarget(3), new Date('2023-09-15'))).toBe(3);
+    expect(summaryYears(noStated, new Date('2023-09-15'))).toBe(2.5);
     expect(
       summaryYears(
         {
-          ...noTarget,
+          ...noStated,
           work: [{ ...SAMPLE_CV_VI.work[1]!, startDate: '2024-01', endDate: '2024-03' }],
         },
         new Date('2024-06-01'),
       ),
     ).toBeNull();
-    expect(summaryYears({ ...noTarget, work: [] })).toBeNull();
+    expect(summaryYears({ ...noStated, work: [] })).toBeNull();
+    expect(summaryYears({ ...withTarget(0.5), work: [] })).toBeNull();
+  });
+
+  it('nhóm "Trên 10 năm" (lưu là 11) không thành "11 năm kinh nghiệm"', () => {
+    expect(summaryYears(withTarget(11), new Date('2023-09-15'))).toBeNull();
+    // Người dùng tự viết số trong mục tiêu thì dùng số đó
+    const stated = {
+      ...withTarget(11),
+      basics: { ...noStated.basics, summary: 'Kỹ sư phần mềm với 12 năm kinh nghiệm.' },
+    };
+    expect(summaryYears(stated)).toBe(12);
   });
 });
 

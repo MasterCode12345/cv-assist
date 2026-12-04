@@ -66,8 +66,11 @@ export function parseHandler(deps: FeatureDeps): RequestHandler {
     const ai = deps.ai;
     if (!ai) throw new Error('requireAi phải chạy trước parseHandler.');
     const body = (req.body ?? {}) as Record<string, unknown>;
-    if (body[PARSE_FORM_FIELDS.consent] !== 'true') throw new AppError('CONSENT_REQUIRED');
     const buffer = req.file?.buffer;
+    if (body[PARSE_FORM_FIELDS.consent] !== 'true') {
+      buffer?.fill(0); // chưa đồng ý thì không đọc, xóa trắng ngay
+      throw new AppError('CONSENT_REQUIRED');
+    }
     if (!buffer || buffer.length === 0) {
       throw new AppError(
         'VALIDATION_ERROR',

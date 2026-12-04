@@ -160,7 +160,7 @@ export const MatchResultSchema = z
     score: z.number().int().min(0).max(100).nullable(),
     groups: z.array(MatchGroupSchema),
     keywords: z.array(MatchKeywordSchema),
-    /** Số năm kinh nghiệm của CV dùng để so (từ định hướng hoặc cộng các kinh nghiệm). */
+    /** Số năm kinh nghiệm của CV dùng để so (ghi trong mục tiêu, từ định hướng, hoặc cộng các kinh nghiệm). */
     cvYears: z.number().min(0).nullable(),
   })
   .meta({ id: 'MatchResult' });

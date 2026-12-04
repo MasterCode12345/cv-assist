@@ -5,10 +5,10 @@ Mỗi lần đổi prompt: tăng `PROMPT_VERSION` trong `version.ts`, ghi một 
 ## 2026-12-04.4
 
 - `matchSummaryPrompt` (Phase 7):
-  - Đầu dữ liệu có thêm dòng `Years of experience` do code tính: số năm tự khai ở định hướng, chưa có thì cộng từ ngày làm việc (`cvYearsOfExperience`), dưới 1 năm thì "(not known)". Câu đầu phải nêu đúng số này ("3 năm kinh nghiệm"), không viết số năm khác hay chỗ trống `[X]`; chưa rõ số năm thì không nêu.
+  - Đầu dữ liệu có thêm dòng `Years of experience` do code tính (`summaryYears` trong `features/match.ts`), đúng số hộp thoại so khớp hiển thị (`cvYearsOfExperience` trong cv-schema): số CV tự ghi trong mục tiêu hiện tại ("… 3 năm kinh nghiệm …"), không có thì số tự khai ở định hướng, không có nữa thì cộng từ ngày làm việc. Dưới 1 năm, không rõ, hoặc chỉ biết nhóm "Trên 10 năm" (lưu là 11, là một khoảng) thì "(not known)". Câu đầu phải nêu đúng số này ("3 năm kinh nghiệm"), không viết số năm khác hay chỗ trống `[X]`; chưa rõ số năm thì không nêu.
   - Văn phong: câu tự nhiên, không nối "và … và …" trong một vế; liệt kê từ ba mục trở lên thì dùng dấu phẩy và một "và" cuối.
 - Code (không phải prompt), `services/summary-guard.ts`:
-  - `fixYearsOfExperience`: "… năm kinh nghiệm / làm việc" (kể cả `[X] năm`, `[số năm] kinh nghiệm`, "7+ năm") luôn được đặt lại thành số năm của CV. Số năm này được thêm vào danh sách số hợp lệ của lớp chặn số, nên số năm tính từ ngày làm việc không bị đổi thành `[X]`.
+  - `fixYearsOfExperience`: cụm "… năm kinh nghiệm / làm việc" đầu tiên là tổng số năm: chỗ trống (`[X] năm`, `[số năm] kinh nghiệm`) hay số CV không hề ghi ("7 năm") được đặt lại thành số năm của CV. Các cụm sau thường nói về một mảng ("2 năm kinh nghiệm quản lý"): số CV có ghi "N năm" thì giữ, số không có căn cứ thành `[X]`, không đổi thành tổng số năm (tránh tạo lời khẳng định sai). Số năm của CV được thêm vào danh sách số hợp lệ của lớp chặn số, nên số năm tính từ ngày làm việc không bị đổi thành `[X]`.
   - `joinChainedConjunctions`: "A và B và C" trong cùng một vế thành "A, B và C" ("and" với CV tiếng Anh).
   - Log `cv_ai_output_cleaned` có thêm `fixedYears`, `fixedConjunctions`.
 

@@ -9,7 +9,7 @@ flowchart LR
   U["Trình duyệt<br/>trình soạn CV"] -- "/api/cv-ai/*<br/>(không có khóa)" --> BFF["Next.js BFF<br/>apps/web · /api/[...path]"]
   ADM["Trang /admin/ai<br/>(mật khẩu, cookie httpOnly)"] -- "x-admin-key<br/>(phía server)" --> API
   BFF -- "x-api-key, x-user-id" --> API["apps/api<br/>Express 5 + AI SDK"]
-  API -- "prompt + &lt;user_data&gt;<br/>schema đầu ra" --> LLM["Gemini<br/>model main / fast"]
+  API -- "prompt + khối user_data<br/>schema đầu ra" --> LLM["Gemini<br/>model main / fast"]
   API -- "log meta, lượt, cache,<br/>feedback, bản nháp" --> DB[("PostgreSQL")]
   S["packages/cv-schema<br/>Zod + hàm thuần"] -. "dùng chung" .- BFF
   S -. "dùng chung" .- API

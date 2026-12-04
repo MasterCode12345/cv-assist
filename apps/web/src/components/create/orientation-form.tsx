@@ -63,7 +63,11 @@ export function OrientationForm() {
         <h2 id="template-heading" className="text-lg font-semibold">
           1. Chọn mẫu CV
         </h2>
-        <div role="radiogroup" className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div
+          role="radiogroup"
+          aria-labelledby="template-heading"
+          className="grid grid-cols-2 gap-4 sm:grid-cols-4"
+        >
           {TEMPLATE_OPTIONS.map((option) => {
             const selected = option.id === template;
             return (

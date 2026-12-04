@@ -19,6 +19,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DOC_SHOTS } from './doc-shots.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURES = join(ROOT, 'fixtures', 'cv-samples');
@@ -304,10 +305,18 @@ async function selectOption(triggerExpr, optionText, label) {
   await click(visibleByText('[role="option"]', optionText, true), `${label}: ${optionText}`);
 }
 async function shot(name, clip) {
+  // Ảnh dùng cho tài liệu: tạm ẩn toast và nút "N" của Next dev để không che giao diện (chỉ lúc chụp)
+  const forDocs = Object.hasOwn(DOC_SHOTS, name);
+  if (forDocs) {
+    await evaluate(
+      `(() => { const style = document.createElement('style'); style.id = 'e2e-doc-shot'; style.textContent = '[data-sonner-toaster], nextjs-portal { visibility: hidden !important; }'; document.head.append(style); })()`,
+    );
+  }
   const { data } = await s('Page.captureScreenshot', {
     format: 'png',
     ...(clip ? { clip: { ...clip, scale: 1 } } : {}),
   });
+  if (forDocs) await evaluate(`document.getElementById('e2e-doc-shot')?.remove()`);
   writeFileSync(join(OUT, `${name}.png`), Buffer.from(data, 'base64'));
 }
 async function viewport(width, height, mobile = false) {
@@ -1305,8 +1314,6 @@ try {
       !/ và [^,.]* và /u.test(matchResult.summary),
     `3 gợi ý (mục tiêu, thứ tự kỹ năng, chức danh); mục tiêu dùng đúng số năm của CV (${cvYears} năm, không phải [X] hay 7), số "40 dự án" không có trong CV thành [X], không nối "và… và…"`,
   );
-  // Ảnh chụp dùng cho tài liệu (docs/cv-assist/screenshots): chờ toast "Đã nạp CV mẫu" tắt
-  await waitFor(`!document.querySelector('[data-sonner-toast]')`, 'toast cũ tắt trước khi chụp');
   await shot('19-match-result');
   const skillsOrder = async () => {
     const t = await text(PREVIEW);

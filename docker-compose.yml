@@ -2,7 +2,7 @@ name: cv-assist
 
 services:
   db:
-    # Postgres 18 có sẵn extension pgvector (chưa dùng trong MVP; để dành cho Phase 6)
+    # Postgres 18 có sẵn extension pgvector (chưa dùng: /match so theo từ khóa; để dành nếu cần so ngữ nghĩa)
     image: pgvector/pgvector:pg18
     restart: unless-stopped
     environment:

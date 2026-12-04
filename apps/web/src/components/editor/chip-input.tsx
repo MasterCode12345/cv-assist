@@ -4,7 +4,7 @@ import { PlusIcon, XIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Field } from './fields';
+import { Field, hintId } from './fields';
 
 /** Nhập danh sách ngắn dạng chip: gõ rồi nhấn Enter hoặc dấu phẩy để thêm. */
 export function ChipInput({
@@ -55,6 +55,7 @@ export function ChipInput({
       <div className="flex gap-2">
         <Input
           id={id}
+          aria-describedby={error || hint ? hintId(id) : undefined}
           value={draft}
           maxLength={maxLength}
           placeholder={placeholder}

@@ -3,6 +3,7 @@ import mammoth from 'mammoth';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { AppError } from '../../lib/errors.js';
 import { MEDIA_TYPES } from './file-type.js';
+import { checkZipSize } from './zip-guard.js';
 
 /*
  * Lấy lớp chữ gốc của file (để kiểm tra chéo kết quả của model) và chuẩn bị nội dung gửi model.
@@ -94,6 +95,14 @@ async function extractPdf(buffer: Buffer, maxPages: number): Promise<ExtractedDo
 }
 
 async function extractDocx(buffer: Buffer): Promise<ExtractedDocument> {
+  // Chặn zip bomb trước khi mammoth giải nén toàn bộ file vào bộ nhớ
+  const zip = checkZipSize(buffer);
+  if (!zip.ok) {
+    if (zip.reason === 'too-large') throw tooLong();
+    throw new AppError('FILE_UNREADABLE', 'Không đọc được file DOCX (file có thể bị hỏng).', {
+      reason: 'corrupt',
+    });
+  }
   let imageCount = 0;
   let html: string;
   let raw: string;

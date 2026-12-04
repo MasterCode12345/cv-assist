@@ -16,6 +16,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { PlaceholderMarks } from './placeholder-marks';
 
+/** id của dòng gợi ý dưới ô `id`: ô nhập đặt `aria-describedby={hintId(id)}` khi có gợi ý. */
+export const hintId = (id: string) => `${id}-hint`;
+
 export function Field({
   label,
   name,
@@ -38,15 +41,27 @@ export function Field({
   className?: string;
   children: ReactNode;
 }) {
+  const labelId = useId();
   return (
-    <div className={cn('space-y-1.5', className)} data-field={name}>
+    <div
+      className={cn('space-y-1.5', className)}
+      data-field={name}
+      // Không trỏ vào một ô nhập (ví dụ "Ảnh đại diện" gồm các nút): nhãn là tên của cả nhóm
+      {...(htmlFor ? {} : { role: 'group', 'aria-labelledby': labelId })}
+    >
       {/* flex-wrap: trên màn hẹp, nút AI và bộ đếm xuống dòng thay vì ép nhãn vỡ thành nhiều dòng. */}
       <div className="flex min-h-5 flex-wrap items-end justify-between gap-x-2 gap-y-1">
-        <Label htmlFor={htmlFor}>{label}</Label>
+        <Label id={labelId} htmlFor={htmlFor}>
+          {label}
+        </Label>
         {aside && <div className="ml-auto">{aside}</div>}
       </div>
       {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {hint && (
+        <p id={htmlFor ? hintId(htmlFor) : undefined} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }
@@ -95,6 +110,7 @@ export function TextField({
         <Input
           ref={ref}
           id={id}
+          aria-describedby={hint ? hintId(id) : undefined}
           type={type}
           value={value}
           maxLength={maxLength}
@@ -151,6 +167,7 @@ export function TextAreaField({
         <Textarea
           ref={ref}
           id={id}
+          aria-describedby={hint ? hintId(id) : undefined}
           rows={rows}
           value={value}
           maxLength={maxLength}
@@ -207,6 +224,7 @@ export function HighlightsField({
         <Textarea
           ref={ref}
           id={id}
+          aria-describedby={hintId(id)}
           rows={Math.min(8, Math.max(3, value.length + 1))}
           value={text}
           placeholder={placeholder}

@@ -28,7 +28,7 @@ import {
 import { SkillSuggestions } from '@/components/cv-ai/skill-suggestions';
 import { ChipInput } from '../chip-input';
 import { useEditorCv } from '../editor-context';
-import { Field } from '../fields';
+import { Field, hintId } from '../fields';
 
 const sameName = (a: string, b: string) =>
   a.trim().toLocaleLowerCase('vi') === b.trim().toLocaleLowerCase('vi');
@@ -75,6 +75,7 @@ export function SkillsForm({
         <Field label="Tên kỹ năng" name="new" htmlFor={nameId} hint={error || undefined}>
           <Input
             id={nameId}
+            aria-describedby={error ? hintId(nameId) : undefined}
             value={name}
             maxLength={LIMITS.skillName}
             placeholder="Ví dụ: Excel nâng cao"

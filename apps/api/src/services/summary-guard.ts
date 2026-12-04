@@ -2,7 +2,7 @@ import type { Language } from '@cv-assist/cv-schema';
 
 /*
  * Lớp kiểm bằng code cho mục tiêu nghề nghiệp do AI viết (dùng ở /match, Phase 7):
- * - số năm kinh nghiệm phải đúng số của CV (code tính, không để model đoán hay để [X]);
+ * - số năm kinh nghiệm phải là số CV có (code tính, không để model đoán hay để [X]);
  * - không nối "A và B và C" trong cùng một vế câu: đổi thành "A, B và C".
  */
 
@@ -10,37 +10,66 @@ import type { Language } from '@cv-assist/cv-schema';
 export const formatYears = (years: number, language: Language): string =>
   language === 'vi' ? String(years).replace('.', ',') : String(years);
 
-// Số hoặc chỗ trống ([X], [số năm]) đứng trước "năm kinh nghiệm" / "năm làm việc" (có thể có "+").
-const YEARS_VI =
-  /(?:\[[^\]]*\]|\d+(?:[.,]\d+)?)(?:\s*\+)?\s*năm(?=\s+(?:kinh\s+nghiệm|làm\s+việc))/giu;
-// Chỗ trống tự mang nghĩa số năm: "[số năm] kinh nghiệm".
-const YEARS_SLOT_VI = /\[[^\]]*năm[^\]]*\](?=\s+(?:kinh\s+nghiệm|làm\s+việc))/giu;
-const YEARS_EN =
-  /(?:\[[^\]]*\]|\d+(?:\.\d+)?)(?:\s*\+)?\s*years?(?=\s+of\s+(?:[\w-]+\s+)?(?:experience|work))/giu;
-const YEARS_SLOT_EN = /\[[^\]]*years?[^\]]*\](?=\s+of\s+(?:[\w-]+\s+)?(?:experience|work))/giu;
+const parseYears = (value: string): number => Number(value.replace(',', '.'));
+
+// Mọi "N năm" / "N years" trong chữ của CV ("2 năm quản lý nhóm", "dự án kéo dài 1,5 năm").
+const YEAR_NUMBERS = /(\d+(?:[.,]\d+)?)(?:\s*\+)?\s*(?:năm|years?)(?![\p{L}\d])/giu;
+
+/** Các số năm có căn cứ trong chữ của CV: một câu nêu đúng số này thì code không sửa. */
+export function yearNumbersIn(texts: Iterable<string>): Set<number> {
+  const result = new Set<number>();
+  for (const text of texts) {
+    for (const match of text.matchAll(YEAR_NUMBERS)) result.add(parseYears(match[1]!));
+  }
+  return result;
+}
+
+// Số hoặc chỗ trống ([X], [số năm]) đứng trước "năm kinh nghiệm" / "năm làm việc" (có thể có "+"),
+// hoặc chỗ trống tự mang nghĩa số năm: "[số năm] kinh nghiệm".
+const YEARS_PHRASE: Record<Language, RegExp> = {
+  vi: /(?:\[[^\]]*\]|\d+(?:[.,]\d+)?)(?:\s*\+)?\s*năm(?=\s+(?:kinh\s+nghiệm|làm\s+việc))|\[[^\]]*năm[^\]]*\](?=\s+(?:kinh\s+nghiệm|làm\s+việc))/giu,
+  en: /(?:\[[^\]]*\]|\d+(?:\.\d+)?)(?:\s*\+)?\s*years?(?=\s+of\s+(?:[\w-]+\s+)?(?:experience|work))|\[[^\]]*years?[^\]]*\](?=\s+of\s+(?:[\w-]+\s+)?(?:experience|work))/giu,
+};
+const LEADING_NUMBER = /^\d+(?:[.,]\d+)?/u;
 
 /**
- * Đặt đúng số năm kinh nghiệm của CV vào câu: "[X] năm kinh nghiệm", "7 năm làm việc",
- * "[số năm] kinh nghiệm" → "3 năm …". `years` null (CV chưa rõ) thì không đổi gì.
+ * Đặt đúng số năm kinh nghiệm của CV (`years`) vào câu. Cụm "… năm kinh nghiệm / làm việc" ĐẦU
+ * TIÊN là tổng số năm (prompt yêu cầu câu đầu nêu số này):
+ * - chỗ trống ("[X] năm", "[số năm] kinh nghiệm") hay số CV không hề ghi ("7 năm") → số của CV.
+ * Các cụm sau thường nói về một mảng ("2 năm kinh nghiệm quản lý"), nên không đổi thành tổng:
+ * - số CV có ghi "N năm" (`supported`) → giữ; số không có căn cứ → `[X]`; chỗ trống → giữ.
+ * `years` null (CV không ghi số năm, cũng không có ngày làm việc): không điền số nào; số không có
+ * căn cứ thành `[X]`, chỗ trống giữ nguyên cho người dùng tự điền.
  */
 export function fixYearsOfExperience(
   text: string,
   years: number | null,
   language: Language,
+  supported: ReadonlySet<number> = new Set(),
 ): { text: string; fixed: number } {
-  if (years === null) return { text, fixed: 0 };
-  const value = formatYears(years, language);
-  const replacement =
-    language === 'vi' ? `${value} năm` : `${value} ${years === 1 ? 'year' : 'years'}`;
+  const unit = language === 'vi' ? 'năm' : years === 1 ? 'year' : 'years';
+  const total = years === null ? null : `${formatYears(years, language)} ${unit}`;
+  const unknown = `[X] ${language === 'vi' ? 'năm' : 'years'}`;
   let fixed = 0;
-  let result = text;
-  for (const pattern of language === 'vi' ? [YEARS_VI, YEARS_SLOT_VI] : [YEARS_EN, YEARS_SLOT_EN]) {
-    result = result.replace(pattern, (match) => {
-      if (match === replacement) return match;
-      fixed += 1;
-      return replacement;
-    });
-  }
+  let first = true;
+  const result = text.replace(YEARS_PHRASE[language], (match) => {
+    const isFirst = first;
+    first = false;
+    const number = LEADING_NUMBER.exec(match)?.[0];
+    let next: string;
+    if (number !== undefined) {
+      const value = parseYears(number);
+      if (value === years) next = total!;
+      else if (supported.has(value)) return match;
+      else next = isFirst && total !== null ? total : unknown;
+    } else {
+      if (!isFirst || total === null) return match;
+      next = total;
+    }
+    if (match === next) return match;
+    fixed += 1;
+    return next;
+  });
   return { text: result, fixed };
 }
 

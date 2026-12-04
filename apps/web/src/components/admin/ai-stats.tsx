@@ -445,7 +445,7 @@ function DailyChart({ daily }: { daily: AdminStatsResponse['daily'] }) {
                     key={d.day}
                     tabIndex={0}
                     aria-label={summary}
-                    className="group relative flex h-full max-w-6 min-w-0 flex-1 items-end justify-center outline-none"
+                    className="group relative flex h-full max-w-6 min-w-0 flex-1 items-end justify-center rounded-t outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
                     <span
                       className="block w-full rounded-t bg-brand group-hover:bg-brand-strong group-focus-visible:bg-brand-strong"

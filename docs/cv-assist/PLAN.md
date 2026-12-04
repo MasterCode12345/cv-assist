@@ -25,8 +25,9 @@
 - [x] Phase 2.1: sửa chất lượng nội dung AI theo smoke thật, vài điểm giao diện, đưa E2E vào repo (xong 2026-12-03, commit `78072d0`)
 - [x] Phase 3: Up CV có sẵn bằng LLM (/parse, fixtures, màn xem lại; lỗi a, b, c), kèm 4 sửa giao diện (xong 2026-12-03, commit `973942d`)
 - [x] Phase 4: Kiểm tra CV và ngôn ngữ CV (điểm bằng code, /review, công tắc vi/en; lỗi d, e), kèm 2 việc tồn đọng và 4 chỉnh sửa sau duyệt (xong 2026-12-04, commit `54a5633`)
-- [x] Phase 5: đo lường, quyền riêng tư, tài liệu bàn giao (thống kê `/admin/ai`, `db:prune`, README, INTEGRATION, GO-LIVE) (xong 2026-12-04)
-- [x] Phase 6: so CV với tin tuyển dụng (`/match`) và dịch toàn bộ CV (`/translate-cv`) (xong 2026-12-04, chờ commit)
+- [x] Phase 5: đo lường, quyền riêng tư, tài liệu bàn giao (thống kê `/admin/ai`, `db:prune`, README, INTEGRATION, GO-LIVE) (xong 2026-12-04, commit `6c881c2`)
+- [x] Phase 6: so CV với tin tuyển dụng (`/match`) và dịch toàn bộ CV (`/translate-cv`) (xong 2026-12-04, commit `a001471`)
+- [x] Phase 7: rà soát toàn bộ, tài liệu bàn giao, ảnh chụp màn hình, phát hành `v0.1.0` (xong 2026-12-04, commit `7bab578` và bản kiểm lại `chore: verify and complete Phase 7`)
 
 ## Việc tồn đọng
 
@@ -1038,6 +1039,38 @@ Plan viết ngày 2026-12-04, trước khi code. Nguyên tắc giữ nguyên nh�
   - `translate-cv` bản prompt .2: 24 ô dịch, 5 ô tên công cụ giữ nguyên, 0 ô bị giữ bản gốc. Phép kiểm "đoạn dài là tiếng Anh" của smoke báo sai ở 2 tên ngắn bằng tiếng Anh (bộ đoán ngôn ngữ chưa đủ chữ để kết luận). Đã sửa phép kiểm (chỉ báo ô dài vẫn rõ là tiếng Việt, kiểm riêng đoạn mục tiêu). Cùng lúc làm rõ một câu trong prompt (.3) và thêm lớp kiểm "trả nguyên văn" (phòng ngừa).
   - `translate-cv` bản .3: 24 / 5 / 0, mọi kiểm tra đạt, giữ "4.2", "1.8", "70%", `[number of users]`, React, TypeScript, Vue 3, Figma.
 - **Tự kiểm tra:** xem phần báo cáo cuối phase (các bước trên trình duyệt) và README mục E2E.
+
+### Phase 7: rà soát toàn bộ, tài liệu bàn giao, phát hành v0.1.0
+
+Yêu cầu (checklist gốc):
+
+- **A. Rà soát** (`docs/cv-assist/REVIEW.md`): bảo mật (xác thực, lọt khóa, CORS, giới hạn upload, đường có thể bị chèn lệnh, trang admin); quyền riêng tư (không chỗ nào log nội dung CV, email, SĐT); xử lý lỗi nhất quán; code thừa, TODO; `npm audit`; tài liệu biến môi trường khớp code; khả năng truy cập cơ bản. Xếp theo mức độ nghiêm trọng, ghi rõ đã sửa gì và việc gì cần quyết; kiểm chứng từng nhận định bằng code thật, có một lượt rà soát độc lập. Smoke thật `/match` với CV mẫu tiếng Việt: mục tiêu dùng đúng số năm kinh nghiệm của CV (không `[X]`), câu tự nhiên, không nối "và… và…".
+- **B. Tài liệu:** `CHANGELOG.md` (Phase 0–7); README "Chạy thử trong 5 phút" (model giả); `ARCHITECTURE.md` (1 trang, sơ đồ mermaid); `DEMO.md` (kịch bản 10 phút cho team vnejob); INTEGRATION.md và GO-LIVE.md khớp toàn bộ tính năng, gồm `/match` và `/translate-cv`.
+- **C. Ảnh chụp màn hình:** `npm run e2e` rồi `npm run docs:screenshots`; chỉ có dữ liệu giả.
+
+**Kết quả (2026-12-04)**
+
+Phase 7 được làm hai lượt: commit `7bab578` (làm nốt khi phiên trước dừng giữa chừng) và một lượt kiểm lại toàn bộ trước khi push (`chore: verify and complete Phase 7`).
+
+- [x] **`/match`, số năm trong mục tiêu do AI viết** (prompt `2026-12-04.4`, `services/summary-guard.ts`):
+  - Nguồn số năm dùng chung cho hộp thoại so khớp và gợi ý mục tiêu (`cvYearsOfExperience` trong cv-schema): số người dùng tự viết trong mục tiêu ("… 3 năm kinh nghiệm …") → số tự khai ở định hướng → cộng từ ngày làm việc. Bản `7bab578` bỏ qua số đã viết trong mục tiêu, nên cùng một CV mẫu, smoke ra "3 năm" còn E2E ra "5,5 năm"; hộp thoại và gợi ý có thể lệch nhau.
+  - Nhóm "Trên 10 năm" ở định hướng lưu là 11: gợi ý mục tiêu không viết "11 năm kinh nghiệm" (bịa số), trừ khi người dùng tự ghi số trong mục tiêu.
+  - Cụm số năm đầu tiên là tổng số năm (chỗ trống hay số không có căn cứ được đặt lại); các cụm sau nói về một mảng ("2 năm kinh nghiệm quản lý"): số CV có ghi "N năm" thì giữ, không có căn cứ thì `[X]`, không đổi thành tổng số năm (bản `7bab578` đổi mọi cụm thành tổng, có thể tạo lời khẳng định sai).
+  - "A và B và C" trong một vế → "A, B và C" (`joinChainedConjunctions`).
+- [x] **REVIEW.md** viết lại theo mức độ nghiêm trọng, kèm căn cứ trong code, việc đã sửa và việc cần quyết; có kết quả của một lượt rà soát độc lập (subagent chưa thấy quá trình viết code) và bảng kiểm lại các nhận định của bản trước.
+- [x] **Sửa theo rà soát** (chi tiết và test ở REVIEW.md mục 2):
+  - chặn DOCX "zip bomb" trước mammoth (`features/parse/zip-guard.ts`: 2000 mục, 50 MB sau giải nén, giải nén thử có giới hạn đầu ra bằng `node:zlib`, không thêm thư viện);
+  - stack lỗi in ra khi `NODE_ENV=development` bỏ message (`stackWithoutMessage`), vì lỗi query của drizzle ghi cả tham số, tức nội dung CV;
+  - lỗi sau khi đã gửi header: log meta rồi đóng kết nối, không chuyển cho Express (Express in nguyên object lỗi);
+  - `/parse` thiếu đồng ý: xóa trắng file ngay;
+  - tài liệu biến môi trường khớp code (`CV_AI_API_URL` không có mặc định, thêm `NODE_ENV`, `POSTGRES_*`, `CV_AI_CACHE_TTL_DAYS` áp dụng cả `/match`);
+  - khả năng truy cập: `aria-describedby` cho dòng gợi ý (`hintId`), tên cho nhóm chọn mẫu, `Field` không có ô nhập thành nhóm có tên, vòng focus cho cột biểu đồ;
+  - xóa `ui/badge.tsx`, `ui/separator.tsx` không dùng; `matchCv` dùng `EDUCATION_LEVEL_LABELS` thay bảng trùng.
+- [x] **Tài liệu:** `CHANGELOG.md`, README "Chạy thử trong 5 phút" (đã thử lệnh sinh khóa trên bản sao `.env.example`), `ARCHITECTURE.md`, `DEMO.md`, INTEGRATION.md (nguồn số năm của `/match`), GO-LIVE.md (ngân sách theo lượt gọi model, đo `/match` và `/translate-cv` trên dữ liệu thật, pháp lý cho yêu cầu không công bằng, `NODE_ENV=production` cho api).
+- **Việc chờ quyết** (REVIEW.md mục 3): D1 hạn mức của bản demo khi mở ra Internet; D2 `NODE_ENV` mặc định của api; D3 số đại diện của nhóm năm kinh nghiệm; D4 lỗi schema của response; D5 tên riêng trong chỉ dẫn của `/translate-cv`; D6 trang admin của bản demo; D7 giới hạn body ở BFF.
+- [x] **Ảnh chụp màn hình:** danh sách 13 ảnh ở `e2e/doc-shots.mjs`, dùng chung cho E2E và `npm run docs:screenshots`. Lúc chụp các ảnh này, toast và nút của Next dev được tạm ẩn (ảnh của `7bab578` chụp lúc 10:27, trước các sửa cuối, có ảnh bị toast che). Đã mở xem từng ảnh: chỉ có dữ liệu giả.
+- **Test:** xem REVIEW.md mục "Lệnh đã chạy".
+- **Smoke thật** (`--only=match`, gemini-3.5-flash-lite, 3 lượt gọi model): xem REVIEW.md mục "Smoke /match".
 
 ---
 

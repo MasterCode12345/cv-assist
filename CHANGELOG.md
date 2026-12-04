@@ -8,9 +8,20 @@ Bản bàn giao đầu tiên cho vnejob: đủ các tính năng AI của `/tao-c
 
 ### Phase 7: rà soát toàn bộ và đóng gói bàn giao
 
-- Rà soát độc lập (bảo mật, quyền riêng tư, xử lý lỗi, code thừa, `npm audit`, biến môi trường, khả năng truy cập), kết quả ở [docs/cv-assist/REVIEW.md](docs/cv-assist/REVIEW.md). Lỗi nhỏ đã sửa kèm test; việc cần quyết định được liệt kê riêng.
-- `/match`: mục tiêu nghề nghiệp do AI viết luôn dùng đúng số năm kinh nghiệm của CV (code tính, không còn `[X] năm`), câu không nối "và… và…" (prompt `2026-12-04.4` + lớp kiểm `summary-guard`).
-- Tài liệu bàn giao: [ARCHITECTURE.md](docs/cv-assist/ARCHITECTURE.md) (sơ đồ và luồng từng tính năng), [DEMO.md](docs/cv-assist/DEMO.md) (kịch bản 10 phút), README có "Chạy thử trong 5 phút", ảnh chụp màn hình ở `docs/cv-assist/screenshots/` (`npm run docs:screenshots`), INTEGRATION.md và GO-LIVE.md rà lại theo toàn bộ tính năng.
+- Rà soát bảo mật, quyền riêng tư, xử lý lỗi, code thừa, `npm audit`, biến môi trường, khả năng truy cập, có thêm một lượt rà soát độc lập. Kết quả xếp theo mức độ ở [docs/cv-assist/REVIEW.md](docs/cv-assist/REVIEW.md), gồm 9 điểm đã sửa (kèm test) và 7 việc cần quyết.
+- `/match`: mục tiêu nghề nghiệp do AI viết dùng đúng số năm kinh nghiệm của CV, cùng số với hộp thoại so khớp (`cvYearsOfExperience`: số ghi trong mục tiêu → định hướng → cộng từ ngày làm việc). Không còn `[X] năm`, không viết "11 năm" từ nhóm "Trên 10 năm", không đổi "N năm kinh nghiệm quản lý" thành tổng số năm. Câu không nối "và… và…" (prompt `2026-12-04.4` + lớp kiểm `summary-guard`).
+- Bảo mật và quyền riêng tư:
+  - chặn DOCX "zip bomb" trước khi giải nén (giới hạn 50 MB sau giải nén);
+  - stack lỗi in ra khi phát triển không còn kèm message (lỗi query có thể chứa nội dung CV);
+  - lỗi giữa lúc stream không còn bị Express in nguyên object;
+  - file tải lên không kèm đồng ý được xóa trắng ngay.
+- Khả năng truy cập: gợi ý dưới ô gắn với ô nhập, nhóm chọn mẫu CV có tên, cột biểu đồ thống kê có vòng focus.
+- Tài liệu bàn giao:
+  - [ARCHITECTURE.md](docs/cv-assist/ARCHITECTURE.md): sơ đồ và luồng từng tính năng;
+  - [DEMO.md](docs/cv-assist/DEMO.md): kịch bản 10 phút;
+  - README: có "Chạy thử trong 5 phút", bảng biến môi trường khớp code (thêm `NODE_ENV`, `POSTGRES_*`);
+  - 13 ảnh chụp màn hình ở `docs/cv-assist/screenshots/` (`npm run docs:screenshots`, danh sách ở `e2e/doc-shots.mjs`);
+  - INTEGRATION.md và GO-LIVE.md rà lại theo toàn bộ tính năng.
 
 ### Phase 6: so CV với tin tuyển dụng và dịch toàn bộ CV
 

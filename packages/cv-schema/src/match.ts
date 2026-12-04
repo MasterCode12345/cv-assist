@@ -1,5 +1,6 @@
 import {
   EDUCATION_LEVELS,
+  EDUCATION_LEVEL_LABELS,
   MATCH_GROUPS,
   MATCH_WEIGHTS,
   type EducationLevel,
@@ -209,9 +210,33 @@ export function workYears(cv: Cv, now: Date = new Date()): number | null {
   return Math.round((months / 12) * 2) / 2;
 }
 
-/** Số năm kinh nghiệm của CV: số người dùng tự khai ở định hướng; chưa có thì cộng từ mục Kinh nghiệm. */
+// Số (không phải chỗ trống) người dùng tự viết trước "năm kinh nghiệm" / "years of experience".
+const STATED_YEARS = [
+  /(\d+(?:[.,]\d+)?)(?:\s*\+)?\s*năm\s+(?:kinh\s+nghiệm|làm\s+việc)/iu,
+  /(\d+(?:\.\d+)?)(?:\s*\+)?\s*years?\s+of\s+(?:[\w-]+\s+)?(?:experience|work)/iu,
+];
+
+/**
+ * Số năm kinh nghiệm một đoạn chữ tự ghi: "Lập trình viên với 3 năm kinh nghiệm…" → 3,
+ * "5+ years of experience" → 5. Lấy số đứng đầu; không có (hoặc chỉ có chỗ trống `[X]`) thì null.
+ */
+export function statedYearsOfExperience(text: string): number | null {
+  const first = STATED_YEARS.map((pattern) => pattern.exec(text))
+    .filter((match) => match !== null)
+    .sort((a, b) => a.index - b.index)[0];
+  if (!first) return null;
+  const years = Number(first[1]!.replace(',', '.'));
+  return Number.isFinite(years) && years > 0 && years <= 60 ? years : null;
+}
+
+/**
+ * Số năm kinh nghiệm của CV, theo thứ tự:
+ * 1. số người dùng tự viết trong mục tiêu nghề nghiệp ("… với 3 năm kinh nghiệm …");
+ * 2. số tự khai ở định hướng (`target.yearsOfExperience`: số đại diện của nhóm, "3–5 năm" lưu là 3);
+ * 3. cộng từ ngày làm việc ở mục Kinh nghiệm.
+ */
 export const cvYearsOfExperience = (cv: Cv, now: Date = new Date()): number | null =>
-  cv.target.yearsOfExperience ?? workYears(cv, now);
+  statedYearsOfExperience(cv.basics.summary) ?? cv.target.yearsOfExperience ?? workYears(cv, now);
 
 // ---- Học vấn ---------------------------------------------------------------------------------
 
@@ -245,15 +270,6 @@ export function highestEducationLevel(cv: Cv): EducationLevel | null {
 // ---- So khớp ---------------------------------------------------------------------------------
 
 const yearsText = (years: number) => String(years).replace('.', ',');
-const LEVEL_NAMES: Record<EducationLevel, string> = {
-  none: 'không yêu cầu',
-  vocational: 'Trung cấp',
-  college: 'Cao đẳng',
-  bachelor: 'Đại học',
-  master: 'Thạc sĩ',
-  doctorate: 'Tiến sĩ',
-};
-
 /** Tên các ngoại ngữ (vi, en) để tìm trong chữ của CV ("Tiếng Anh giao tiếp", "English"). */
 function languageNames(name: string): string[] {
   const common = findCommonLanguage(name);
@@ -294,7 +310,7 @@ export function matchCv(
     });
   }
 
-  // Số năm kinh nghiệm: số người dùng tự khai ở định hướng; chưa có thì cộng từ mục Kinh nghiệm
+  // Số năm kinh nghiệm: số tự viết trong mục tiêu, rồi số tự khai ở định hướng, rồi cộng từ ngày làm việc
   const cvYears = cvYearsOfExperience(cv, options.now);
   const minYears = requirements.minYearsOfExperience;
   groups.push({
@@ -322,7 +338,7 @@ export function matchCv(
     });
     parts.push(fieldMatched ? 1 : 0);
   }
-  const required = [level !== 'none' ? LEVEL_NAMES[level] : '', fields.join(', ')]
+  const required = [level !== 'none' ? EDUCATION_LEVEL_LABELS[level] : '', fields.join(', ')]
     .filter(Boolean)
     .join(', ngành ');
   groups.push({
@@ -330,7 +346,7 @@ export function matchCv(
     applicable: parts.length > 0,
     ratio: parts.length ? parts.reduce((a, b) => a + b, 0) / parts.length : 0,
     detail: parts.length
-      ? `CV: ${cvLevel ? LEVEL_NAMES[cvLevel] : 'chưa rõ'} · Yêu cầu: ${required}`
+      ? `CV: ${cvLevel ? EDUCATION_LEVEL_LABELS[cvLevel] : 'chưa rõ'} · Yêu cầu: ${required}`
       : 'Tin không nêu',
   });
 

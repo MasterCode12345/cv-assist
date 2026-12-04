@@ -11,6 +11,7 @@ import {
   matchGroup,
   separateUnfairRequirements,
   skillMatchKey,
+  statedYearsOfExperience,
   unfairCategory,
   workYears,
   type Cv,
@@ -128,6 +129,31 @@ describe('matchCv (so khớp bằng code)', () => {
       ratio: 0.5,
       detail: 'CV: 1 năm · Yêu cầu: 2 năm',
     });
+  });
+
+  it('số năm tự viết trong mục tiêu đứng trước số tự khai ở định hướng và ngày làm việc', () => {
+    const cv = accountantCv();
+    cv.target.yearsOfExperience = 1;
+    cv.basics.summary = 'Kế toán viên với 1,5 năm kinh nghiệm lập báo cáo thuế.';
+    expect(matchGroup(matchCv(cv, REQUIREMENTS, { now: NOW }), 'experience')).toMatchObject({
+      ratio: 0.75,
+      detail: 'CV: 1,5 năm · Yêu cầu: 2 năm',
+    });
+    // Chỗ trống "[X] năm" không phải số: dùng định hướng
+    cv.basics.summary = 'Kế toán viên với [X] năm kinh nghiệm.';
+    expect(matchCv(cv, REQUIREMENTS, { now: NOW }).cvYears).toBe(1);
+  });
+
+  it('statedYearsOfExperience: số năm tự ghi; chỗ trống, câu khác nghĩa hay không có thì null', () => {
+    expect(
+      statedYearsOfExperience('Lập trình viên Frontend với 3 năm kinh nghiệm xây dựng web.'),
+    ).toBe(3);
+    expect(statedYearsOfExperience('Kế toán có hơn 2,5 năm làm việc tại doanh nghiệp.')).toBe(2.5);
+    expect(statedYearsOfExperience('Data analyst with 5+ years of hands-on experience.')).toBe(5);
+    expect(statedYearsOfExperience('Có [X] năm kinh nghiệm React.')).toBeNull();
+    expect(statedYearsOfExperience('Mong muốn phát triển trong 2 năm tới.')).toBeNull();
+    expect(statedYearsOfExperience('Có 300 năm kinh nghiệm.')).toBeNull();
+    expect(statedYearsOfExperience('')).toBeNull();
   });
 
   it('nhóm tin không nêu thì không tính vào điểm; không có nhóm nào thì điểm null', () => {

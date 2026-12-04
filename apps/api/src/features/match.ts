@@ -8,10 +8,13 @@ import {
   codeMatchSuggestions,
   containsTokens,
   cvYearsOfExperience,
+  forEachTextField,
   matchCv,
   matchTokens,
   separateUnfairRequirements,
   skillMatchKey,
+  statedYearsOfExperience,
+  yearsBucket,
   type Cv,
   type JobInput,
   type JobRequirements,
@@ -43,6 +46,7 @@ import {
   fixYearsOfExperience,
   formatYears,
   joinChainedConjunctions,
+  yearNumbersIn,
 } from '../services/summary-guard.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
 import type { FeatureDeps } from './deps.js';
@@ -189,19 +193,32 @@ export type SummaryCheck =
   | { ok: false; reason: 'empty' | 'missing-skill' | 'credential' | 'same' };
 
 /**
- * Số năm kinh nghiệm đưa cho model và dùng để sửa câu: dưới 1 năm thì không nêu (để model không
- * viết "0,5 năm kinh nghiệm").
+ * Số năm kinh nghiệm đưa cho model và dùng để sửa câu: đúng số hộp thoại so khớp hiển thị
+ * (`cvYearsOfExperience`: số tự viết trong mục tiêu → số tự khai ở định hướng → cộng từ ngày làm việc).
+ * Không nêu (null) khi dưới 1 năm, hoặc khi số chỉ đến từ nhóm "Trên 10 năm" ở định hướng (lưu là 11):
+ * đó là một khoảng, viết thành "11 năm kinh nghiệm" là bịa số.
  */
 export const summaryYears = (cv: Cv, now?: Date): number | null => {
+  const target = cv.target.yearsOfExperience;
+  const openEnded = target !== null && yearsBucket(target) === '10+';
+  if (openEnded && statedYearsOfExperience(cv.basics.summary) === null) return null;
   const years = cvYearsOfExperience(cv, now);
   return years !== null && years >= 1 ? years : null;
 };
 
+/** Các số "N năm" có trong chữ của CV (không tính định hướng). */
+const cvYearNumbers = (cv: Cv): Set<number> => {
+  const texts: string[] = [];
+  forEachTextField(cv, (_path, value) => texts.push(value));
+  return yearNumbersIn(texts);
+};
+
 /**
- * Kiểm mục tiêu nghề nghiệp do AI viết: số không có trong CV thành [X]; số năm kinh nghiệm luôn là
- * số của CV (`years`, không để [X] hay số khác); "A và B và C" thành "A, B và C"; tự thêm bằng cấp hay
- * loại nơi làm việc thì bỏ; nhắc kỹ năng / yêu cầu CV CHƯA có thì bỏ (không để người dùng tự nhận kỹ
- * năng mình không có); trùng mục tiêu hiện tại thì bỏ.
+ * Kiểm mục tiêu nghề nghiệp do AI viết: số không có trong CV thành [X]; số năm kinh nghiệm là số của
+ * CV (`years`; `[X] năm` hay số năm model tự nghĩ ra đều được sửa, số "N năm" CV có ghi thì giữ);
+ * "A và B và C" thành "A, B và C"; tự thêm bằng cấp hay loại nơi làm việc thì bỏ; nhắc kỹ năng / yêu
+ * cầu CV CHƯA có thì bỏ (không để người dùng tự nhận kỹ năng mình không có); trùng mục tiêu hiện tại
+ * thì bỏ.
  */
 export function checkMatchSummary(
   raw: string,
@@ -219,7 +236,12 @@ export function checkMatchSummary(
   const allowed = [...context.sources];
   if (context.years !== null) allowed.push(formatYears(context.years, language));
   const guarded = guardNumbers(text, collectNumberKeys(allowed));
-  const years = fixYearsOfExperience(guarded.text, context.years, language);
+  const years = fixYearsOfExperience(
+    guarded.text,
+    context.years,
+    language,
+    cvYearNumbers(context.cv),
+  );
   const joined = joinChainedConjunctions(years.text, language);
   text = joined.text;
   if (
