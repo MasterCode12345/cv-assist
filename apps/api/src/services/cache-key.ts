@@ -1,10 +1,8 @@
-import { yearsBucket, type Language } from '@cv-assist/cv-schema';
+import { normalizeKeyText, yearsBucket, type Language } from '@cv-assist/cv-schema';
 import { sha256Hex, stableStringify } from '../lib/hash.js';
 
-/** Chuẩn hóa chuỗi trước khi đưa vào khóa: NFC, chữ thường, gộp khoảng trắng. */
-export function normalizeKeyText(value: string): string {
-  return value.normalize('NFC').toLocaleLowerCase('vi').trim().replace(/\s+/g, ' ');
-}
+/** Chuẩn hóa chuỗi trước khi đưa vào khóa (NFC, chữ thường, gộp khoảng trắng): ở cv-schema. */
+export { normalizeKeyText };
 
 export interface SkillsCacheInput {
   industry: string;

@@ -1,0 +1,17 @@
+Job title: Data Analyst
+Example Retail Analytics Co. (fictional) – Hanoi, hybrid
+
+What you will do
+- Build weekly sales dashboards and ad-hoc reports for the commercial team.
+- Clean and model data from the POS system and online store.
+- Present findings to managers and support stakeholder management across departments.
+
+Requirements
+- Bachelor's degree in Statistics, Economics, Finance or a related field.
+- At least 1 year of experience in data analysis.
+- Strong SQL and Excel skills; experience with Power BI.
+- Python is a plus; Tableau is nice to have.
+- Good English (IELTS 6.0 or equivalent).
+
+Benefits
+- 13th-month salary, health insurance, flexible hours.

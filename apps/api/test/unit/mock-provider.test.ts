@@ -2,13 +2,16 @@ import {
   AiDraftResponseSchema,
   IMPROVE_ACTIONS,
   ImproveTextResponseSchema,
+  MatchResponseSchema,
   ParseResponseSchema,
   ReviewResponseSchema,
   RewriteBulletsResponseSchema,
   SkillsResponseSchema,
   SummaryStreamEventSchema,
+  TranslateCvResponseSchema,
   toCompactCv,
 } from '@cv-assist/cv-schema';
+import { readFileSync } from 'node:fs';
 import { SAMPLE_CV_EN, SAMPLE_CV_VI } from '@cv-assist/cv-schema/samples';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
@@ -149,6 +152,43 @@ describe('provider giả lập (mock)', () => {
       expect(parsed.uncertainFields.map((u) => u.field)).toContain('basics.location.address');
       expect(JSON.stringify(parsed.cv)).not.toMatch(/[\uE000-\uF8FF\u25AF]/u);
       expect(parsed.cv.basics.summary).not.toContain('\n');
+
+      // /match: mock cố ý xếp dòng giới tính/tuổi vào kỹ năng, thêm kỹ năng không có trong tin và
+      // viết số "7 năm" không có trong CV
+      const job = readFileSync(
+        new URL('../../../../fixtures/jd-samples/vi-frontend-chen-lenh.txt', import.meta.url),
+        'utf8',
+      );
+      const match = MatchResponseSchema.parse(
+        await (
+          await postJson(baseUrl, '/api/cv-ai/match', { cv: SAMPLE_CV_VI, job: { text: job } })
+        ).json(),
+      );
+      expect(match.requirements.excluded.map((e) => e.category)).toEqual([
+        'gender',
+        'age',
+        'marital',
+      ]);
+      expect(match.match.keywords.map((k) => k.name)).not.toContain('Blockchain');
+      expect(match.match.keywords.find((k) => k.name === 'GraphQL')).toMatchObject({
+        matched: false,
+      });
+      expect(match.suggestions[0]).toMatchObject({ id: 'summary' });
+      expect(match.suggestions[0]!.after).toContain('[X] năm');
+
+      // /translate-cv: mock thêm "(EN) " và cố ý đổi số ở ô đầu tiên có số
+      const translated = TranslateCvResponseSchema.parse(
+        await (
+          await postJson(baseUrl, '/api/cv-ai/translate-cv', { cv: SAMPLE_CV_VI, to: 'en' })
+        ).json(),
+      );
+      expect(translated.items.find((i) => i.field === 'basics.summary')).toMatchObject({
+        status: 'kept',
+      });
+      expect(translated.items.find((i) => i.field === 'skills.0.name')).toMatchObject({
+        status: 'unchanged',
+      });
+      expect(translated.items.filter((i) => i.status === 'translated').length).toBeGreaterThan(10);
     });
   });
 });

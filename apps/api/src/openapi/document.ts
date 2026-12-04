@@ -18,12 +18,20 @@ import {
   HealthResponseSchema,
   ImproveTextRequestSchema,
   ImproveTextResponseSchema,
+  JOB_TEXT_MAX,
+  JOB_TEXT_MIN,
+  MatchRequestSchema,
+  MatchResponseSchema,
   PARSE_LIMITS,
   ParseResponseSchema,
   ReviewRequestSchema,
   ReviewResponseSchema,
   SkillsRequestSchema,
   SkillsResponseSchema,
+  TRANSLATE_MAX_CHARS,
+  TRANSLATE_MAX_FIELDS,
+  TranslateCvRequestSchema,
+  TranslateCvResponseSchema,
   UserIdSchema,
 } from '@cv-assist/cv-schema';
 import { z } from 'zod';
@@ -272,6 +280,58 @@ export function buildOpenApiDocument(): ReturnType<typeof createDocument> {
             ),
             '422': error(
               'FILE_UNREADABLE: file hỏng hoặc có mật khẩu · TOO_MANY_PAGES: quá số trang cho phép.',
+            ),
+          },
+        },
+      },
+      '/api/cv-ai/match': {
+        post: {
+          summary: 'So CV với tin tuyển dụng',
+          description: [
+            `job.text: nội dung tin tuyển dụng người dùng dán vào (${JOB_TEXT_MIN}–${JOB_TEXT_MAX} ký tự; không tải theo URL). Nội dung tin là dữ liệu, mọi câu lệnh trong tin bị bỏ qua.`,
+            'AI chỉ trích yêu cầu của tin (kỹ năng bắt buộc / ưu tiên, số năm kinh nghiệm, bằng cấp, ngoại ngữ); kết quả cache theo nội dung tin. Tỉ lệ khớp và danh sách từ khóa có / chưa có do CODE tính (matchCv trong @cv-assist/cv-schema), AI không chấm điểm.',
+            'Yêu cầu về tuổi, giới tính, ngoại hình, tình trạng hôn nhân nằm trong requirements.excluded và không bao giờ dùng để so khớp.',
+            'Tối đa 3 gợi ý (đổi thứ tự kỹ năng, chức danh, mục tiêu nghề nghiệp); không bao giờ tự thêm kỹ năng CV chưa có. Không ghi gì vào CV.',
+            'Một lần so = 1 lượt AI.',
+          ].join(' '),
+          requestParams: { header: userHeader },
+          requestBody: { content: json(MatchRequestSchema) },
+          responses: {
+            '200': {
+              description: 'Yêu cầu của tin, kết quả so khớp bằng code và gợi ý.',
+              headers: aiResponseHeaders,
+              content: json(MatchResponseSchema),
+            },
+            ...aiErrors,
+            '400': error(
+              'VALIDATION_ERROR: dữ liệu không hợp lệ, tin quá ngắn hoặc không tìm thấy yêu cầu nào trong nội dung đã dán.',
+            ),
+          },
+        },
+      },
+      '/api/cv-ai/translate-cv': {
+        post: {
+          summary: 'Dịch toàn bộ CV sang ngôn ngữ đích',
+          description: [
+            'Dịch các ô nội dung của CV (chức danh, mục tiêu, kinh nghiệm, học vấn, kỹ năng, chứng chỉ, giải thưởng, dự án, hoạt động, sở thích). Không gửi cho model: họ tên, liên hệ, địa chỉ, ngày tháng, tên công ty / trường / tổ chức.',
+            'Code kiểm từng ô: giữ nguyên mọi con số, số chỗ trống [ ] và tên riêng / thuật ngữ; ô không đạt có status = kept, translated = bản gốc và reason.',
+            'Không ghi gì vào CV: người dùng chọn Dùng / Bỏ theo từng mục rồi mới áp dụng (applyTranslation trong @cv-assist/cv-schema).',
+            `Tối đa ${TRANSLATE_MAX_FIELDS} ô và ${TRANSLATE_MAX_CHARS} ký tự nội dung mỗi lần (vượt thì 413 INPUT_TOO_LONG). Một lần dịch = 1 lượt AI; không dịch được ô nào thì không tính lượt.`,
+          ].join(' '),
+          requestParams: { header: userHeader },
+          requestBody: { content: json(TranslateCvRequestSchema) },
+          responses: {
+            '200': {
+              description: 'Bản dịch từng ô kèm trạng thái kiểm tra.',
+              headers: aiResponseHeaders,
+              content: json(TranslateCvResponseSchema),
+            },
+            ...aiErrors,
+            '400': error(
+              'VALIDATION_ERROR: dữ liệu không hợp lệ hoặc không có nội dung nào cần dịch.',
+            ),
+            '413': error(
+              'INPUT_TOO_LONG: CV quá dài để dịch một lần (details: maxChars, maxFields).',
             ),
           },
         },

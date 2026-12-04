@@ -15,6 +15,8 @@ export const AI_FEATURES = [
   'rewrite-bullets',
   'parse',
   'review',
+  'match',
+  'translate-cv',
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];
 
@@ -26,6 +28,8 @@ export const AI_FEATURE_LABELS: Record<AiFeature, string> = {
   'rewrite-bullets': 'Viết gạch đầu dòng',
   parse: 'Bóc tách CV',
   review: 'Góp ý CV',
+  match: 'So với tin tuyển dụng',
+  'translate-cv': 'Dịch toàn bộ CV',
 };
 
 /** Ngày được tính theo giờ Việt Nam (như hạn mức lượt AI). */

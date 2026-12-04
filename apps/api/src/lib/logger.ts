@@ -37,6 +37,13 @@ export const LOG_FIELDS = [
   'unwrappedFields',
   'withheldFields',
   'warnings',
+  // Request do mock provider / smoke / e2e tạo (không tính vào thống kê)
+  'isTest',
+  // Mã lý do bỏ kết quả (ví dụ "missing-skill"), không bao giờ là nội dung
+  'reason',
+  // /translate-cv: số ô giữ bản gốc và mã lý do dạng "numbers:1,names:2"
+  'keptItems',
+  'keptReasons',
   'port',
 ] as const;
 export type LogField = (typeof LOG_FIELDS)[number];

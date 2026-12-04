@@ -21,12 +21,14 @@ import {
 } from '@cv-assist/cv-schema';
 import { SAMPLE_CV_EN, SAMPLE_CV_VI } from '@cv-assist/cv-schema/samples';
 import {
+  BriefcaseBusinessIcon,
   ChevronRightIcon,
   ClipboardCheckIcon,
   FileDownIcon,
   FileUpIcon,
   FlaskConicalIcon,
   InfoIcon,
+  LanguagesIcon,
   Loader2Icon,
   MoreHorizontalIcon,
   SaveIcon,
@@ -46,7 +48,9 @@ import { toast } from 'sonner';
 import { CvAiProvider, useCvAi } from '@/components/cv-ai/ai-context';
 import { CvReviewPanel, scoreTone, useAiReview } from '@/components/cv-ai/cv-review-panel';
 import { DraftSuggestions } from '@/components/cv-ai/draft-suggestions';
+import { JobMatchDialog } from '@/components/cv-ai/job-match-dialog';
 import { ParseCvDialog } from '@/components/cv-ai/parse-cv-dialog';
+import { TranslateCvDialog } from '@/components/cv-ai/translate-cv-dialog';
 import { CvPreview } from '@/components/preview/cv-preview';
 import { ScaledPreview } from '@/components/preview/scaled-preview';
 import { Button } from '@/components/ui/button';
@@ -103,6 +107,16 @@ const SCORE_BADGE = {
   poor: 'bg-red-100 text-red-800',
 } as const;
 
+/**
+ * Mở hộp thoại từ nút trong toast. Sonner trả focus về ô đang giữ focus trước đó khi toast mất
+ * focus; nếu lúc đó hộp thoại đã mở thì ô đó đang nằm trong vùng aria-hidden (Chrome cảnh báo).
+ * Nên rời focus khỏi toast trước, mở hộp thoại ở khung hình sau.
+ */
+function openFromToast(open: () => void) {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  requestAnimationFrame(open);
+}
+
 function hasContent(cv: Cv): boolean {
   const { basics } = cv;
   return Boolean(
@@ -155,6 +169,8 @@ function EditorInner({
   const [saving, setSaving] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(suggest);
   const [parseOpen, setParseOpen] = useState(false);
+  const [matchOpen, setMatchOpen] = useState(false);
+  const [translateOpen, setTranslateOpen] = useState(false);
   const [placeholderHits, setPlaceholderHits] = useState<PlaceholderHit[] | null>(null);
   /** Panel "Kiểm tra CV": ở khung bên phải (màn rộng) hoặc trong tab Xem trước. */
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -340,10 +356,50 @@ function EditorInner({
     if (language === cv.language) return;
     const previous = cv.language;
     patch({ language });
+    const undo = { label: 'Hoàn tác', onClick: () => patch({ language: previous }) };
+    // Nội dung vẫn viết bằng ngôn ngữ cũ: mời dịch toàn bộ bằng AI (người dùng duyệt trước khi áp)
+    const stillOld = reviewCv({ ...cv, language }).checks.some(
+      (c) => c.id === 'text.language' && c.applicable && !c.passed,
+    );
+    if (stillOld && aiEnabled === true) {
+      toast.success(
+        `Đã đổi ngôn ngữ CV sang ${LANGUAGE_LABELS[language]}. Tiêu đề các mục đổi theo; nội dung bạn đã viết vẫn bằng ${LANGUAGE_LABELS[previous]}.`,
+        {
+          duration: 10_000,
+          action: {
+            label: 'Dịch toàn bộ CV bằng AI',
+            onClick: () => openFromToast(() => setTranslateOpen(true)),
+          },
+          cancel: undo,
+        },
+      );
+      return;
+    }
     toast.success(
       `Đã đổi ngôn ngữ CV sang ${LANGUAGE_LABELS[language]}. Tiêu đề các mục đổi theo; nội dung bạn đã viết không tự dịch (dùng “Cải thiện → Dịch” ở từng ô nếu cần).`,
-      { action: { label: 'Hoàn tác', onClick: () => patch({ language: previous }) } },
+      { action: undo },
     );
+  }
+
+  // ---- Dịch toàn bộ CV / So với tin tuyển dụng ---------------------------------------------
+  function applyTranslated(next: Cv, applied: number) {
+    const previous = cv;
+    setCv(next);
+    setTranslateOpen(false);
+    toast.success(
+      `Đã dịch ${applied} ô sang ${LANGUAGE_LABELS[next.language]}. Hãy đọc lại một lượt trước khi gửi CV.`,
+      { action: { label: 'Hoàn tác', onClick: () => setCv(previous) } },
+    );
+  }
+
+  function jumpFromMatch(field: string) {
+    jumpToField(field);
+    toast('Đã tới chỗ CV thể hiện yêu cầu này.', {
+      action: {
+        label: 'Xem lại kết quả so khớp',
+        onClick: () => openFromToast(() => setMatchOpen(true)),
+      },
+    });
   }
 
   const targetSummary = [
@@ -452,6 +508,20 @@ function EditorInner({
                     {aiEnabled === false && (
                       <span className="ml-auto text-xs text-muted-foreground">AI đang tắt</span>
                     )}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={aiEnabled !== true}
+                    onSelect={() => setMatchOpen(true)}
+                    data-menu-match
+                  >
+                    <BriefcaseBusinessIcon /> So với tin tuyển dụng
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={aiEnabled !== true}
+                    onSelect={() => setTranslateOpen(true)}
+                    data-menu-translate
+                  >
+                    <LanguagesIcon /> Dịch toàn bộ CV sang {LANGUAGE_LABELS[cv.language]}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -644,6 +714,7 @@ function EditorInner({
                         review={review}
                         ai={aiReview}
                         onJump={(field) => jumpToField(field)}
+                        onTranslate={() => setTranslateOpen(true)}
                         onClose={() => setReviewOpen(false)}
                       />
                     </div>
@@ -697,6 +768,7 @@ function EditorInner({
                     review={review}
                     ai={aiReview}
                     onJump={(field) => jumpToField(field)}
+                    onTranslate={() => setTranslateOpen(true)}
                   />
                 ) : (
                   <ScaledPreview cv={cv} />
@@ -719,6 +791,20 @@ function EditorInner({
         current={cv}
         applyLabel="Áp dụng vào CV"
         onApply={applyParsed}
+      />
+      <JobMatchDialog
+        open={matchOpen}
+        onOpenChange={setMatchOpen}
+        cv={cv}
+        onChange={setCv}
+        onJump={jumpFromMatch}
+      />
+      <TranslateCvDialog
+        open={translateOpen}
+        onOpenChange={setTranslateOpen}
+        cv={cv}
+        to={cv.language}
+        onApply={applyTranslated}
       />
 
       {/* Chỉ hiện khi in: trang A4 kích thước thật */}

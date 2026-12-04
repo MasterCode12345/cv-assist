@@ -5,6 +5,7 @@ import {
   SkillsRequestSchema,
   SkillsResponseSchema,
   yearsBucket,
+  skillCore,
   type SkillSuggestions,
 } from '@cv-assist/cv-schema';
 import type { RequestHandler } from 'express';
@@ -12,7 +13,7 @@ import { TASK_TIMEOUTS } from '../ai/timeouts.js';
 import { foldDiacritics } from '../lib/text.js';
 import { PROMPT_VERSION, skillsPrompt } from '../prompts/index.js';
 import type { SkillsLlmOutput } from '../prompts/skills.prompt.js';
-import { normalizeKeyText, skillsCacheKey } from '../services/cache-key.js';
+import { skillsCacheKey } from '../services/cache-key.js';
 import { setQuotaHeaders } from '../services/quota.js';
 import { recordAiRequest, requestIdOf, setModelHeaders, useModel } from './ai-request.js';
 import type { FeatureDeps } from './deps.js';
@@ -64,48 +65,8 @@ export function cleanSkillName(raw: string): string {
   return value.length <= LIMITS.skillName ? value : '';
 }
 
-/**
- * Từ chỉ cấp độ hoặc từ đệm: hai tên kỹ năng chỉ khác nhau ở các từ này được coi là CÙNG một kỹ năng
- * ("Excel" ≈ "Excel nâng cao" ≈ "Sử dụng Excel"; "Giao tiếp" ≈ "Kỹ năng giao tiếp").
- * Tên có thêm nội dung thật sự ("Excel VBA", "Tiếng Anh giao tiếp") vẫn là kỹ năng khác.
- */
-const QUALIFIERS = [
-  'nâng cao',
-  'cơ bản',
-  'chuyên sâu',
-  'chuyên nghiệp',
-  'thành thạo',
-  'trung cấp',
-  'tốt',
-  'giỏi',
-  'kỹ năng',
-  'khả năng',
-  'sử dụng',
-  'phần mềm',
-  'công cụ',
-  'knowledge of',
-  'advanced',
-  'basic',
-  'intermediate',
-  'proficient',
-  'proficiency',
-  'expert',
-  'expertise',
-  'in depth',
-  'strong',
-  'skills',
-  'skill',
-  'using',
-  'software',
-].sort((a, b) => b.length - a.length);
-
-/** Phần lõi của tên kỹ năng (bỏ hoa thường, dấu câu và từ chỉ cấp độ) để so gần trùng. */
-export function skillCore(name: string): string {
-  let core = ` ${normalizeKeyText(name).replace(/[()[\],.;:/–-]+/g, ' ')} `;
-  for (const word of QUALIFIERS) core = core.split(` ${word} `).join(' ');
-  const result = core.replace(/\s+/g, ' ').trim();
-  return result || normalizeKeyText(name);
-}
+/** Phần lõi của tên kỹ năng: ở cv-schema (dùng chung với so CV với tin tuyển dụng). */
+export { skillCore };
 
 /**
  * Bỏ các gợi ý trùng với ngành nghề hoặc chuyên môn người dùng đã chọn ("Kế toán tổng hợp" khi

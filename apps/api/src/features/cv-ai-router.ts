@@ -11,7 +11,9 @@ import { summaryHandler } from './summary.js';
 import type { FeatureDeps } from './deps.js';
 import { feedbackHandler } from './feedback.js';
 import { improveTextHandler } from './improve-text.js';
+import { matchHandler } from './match.js';
 import { skillsHandler } from './skills.js';
+import { translateCvHandler } from './translate-cv.js';
 
 /** Giới hạn body JSON cho các endpoint AI. */
 export const JSON_BODY_LIMIT = '256kb';
@@ -88,6 +90,20 @@ export function createCvAiRouter(deps: FeatureDeps): Router {
     requireAi(deps),
     jsonBody,
     reviewHandler(deps),
+  );
+  router.post(
+    '/match',
+    beginAiRequest('match', deps),
+    requireAi(deps),
+    jsonBody,
+    matchHandler(deps),
+  );
+  router.post(
+    '/translate-cv',
+    beginAiRequest('translate-cv', deps),
+    requireAi(deps),
+    jsonBody,
+    translateCvHandler(deps),
   );
   // multipart (file + consent): body KHÔNG đi qua express.json; multer giữ file trong bộ nhớ
   router.post(

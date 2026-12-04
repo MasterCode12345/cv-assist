@@ -42,6 +42,15 @@ export const TASK_TIMEOUTS = {
    * Giao diện có nút Dừng.
    */
   review: { timeoutMs: 35_000, fallbackTimeoutMs: 25_000 },
+  /**
+   * /match bước 1: trích yêu cầu từ tin tuyển dụng (≤ 8000 ký tự, đầu ra là danh sách ngắn).
+   * Kết quả cache theo tin nên chỉ lần đầu mới gọi. Ước lượng như /review.
+   */
+  'match:requirements': { timeoutMs: 35_000, fallbackTimeoutMs: 25_000 },
+  /** /match bước 3: viết lại mục tiêu nghề nghiệp (đầu ra ngắn, như /rewrite-bullets). */
+  'match:summary': { timeoutMs: 25_000, fallbackTimeoutMs: 20_000 },
+  /** /translate-cv: dịch cả CV (đầu ra dài gần bằng đầu vào), cho như /parse. */
+  'translate-cv': { timeoutMs: 60_000, fallbackTimeoutMs: 45_000 },
 } as const satisfies Record<string, TaskTimeout>;
 
 export type TaskName = keyof typeof TASK_TIMEOUTS;

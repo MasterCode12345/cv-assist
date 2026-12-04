@@ -16,6 +16,7 @@ import {
   CheckCircle2Icon,
   ChevronDownIcon,
   CircleDashedIcon,
+  LanguagesIcon,
   ListTodoIcon,
   Loader2Icon,
   SparklesIcon,
@@ -155,12 +156,15 @@ export function CvReviewPanel({
   review,
   ai,
   onJump,
+  onTranslate,
   onClose,
   className,
 }: {
   review: ReviewResult;
   ai: AiReview;
   onJump: (field: string) => void;
+  /** Mở "Dịch toàn bộ CV bằng AI" (ở thẻ "Nội dung đúng ngôn ngữ CV"). */
+  onTranslate?: () => void;
   onClose?: () => void;
   className?: string;
 }) {
@@ -227,6 +231,7 @@ export function CvReviewPanel({
                 check={check}
                 gain={reviewGain(review, check.id)}
                 onJump={onJump}
+                {...(check.id === 'text.language' && onTranslate ? { onTranslate } : {})}
               />
             ))}
           </ul>
@@ -354,12 +359,15 @@ function FailedCheck({
   check,
   gain,
   onJump,
+  onTranslate,
 }: {
   check: ReviewCheck;
   /** Điểm được cộng nếu sửa đạt mục này (theo tổng trọng số đang áp dụng). */
   gain: number;
   onJump: (field: string) => void;
+  onTranslate?: () => void;
 }) {
+  const { enabled } = useCvAi();
   const [expanded, setExpanded] = useState(false);
   const hidden = Math.max(0, check.issueCount - ISSUES_SHOWN);
   const issues = expanded ? check.issues : check.issues.slice(0, ISSUES_SHOWN);
@@ -427,6 +435,13 @@ function FailedCheck({
           {expanded ? 'Thu gọn' : `Xem thêm ${hidden} chỗ`}
           <ChevronDownIcon className={cn('size-3.5 transition', expanded && 'rotate-180')} />
         </button>
+      )}
+      {onTranslate && enabled === true && (
+        <div className="mt-2 pl-6">
+          <Button size="sm" variant="outline" onClick={onTranslate} data-review-translate>
+            <LanguagesIcon /> Dịch toàn bộ CV bằng AI
+          </Button>
+        </div>
       )}
     </li>
   );

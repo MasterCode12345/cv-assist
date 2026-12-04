@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURES = join(ROOT, 'fixtures', 'cv-samples');
+const JOB_FIXTURES = join(ROOT, 'fixtures', 'jd-samples');
 const BASE = process.env.E2E_BASE_URL ?? `http://localhost:${process.env.WEB_PORT ?? 3001}`;
 const OUT = resolve(process.env.E2E_OUTPUT ?? join(ROOT, 'e2e', 'output'));
 const CHROME =
@@ -1212,6 +1213,299 @@ try {
     'CV mới: họ tên đã tick "Vẫn dùng" được điền, email chưa tick thì để trống',
   );
   await shot('16-mobile-created-from-photo');
+
+  step(
+    '11b. ⋯ → "So với tin tuyển dụng" (model giả): dán tin → kết quả bằng code → gợi ý Dùng/Hoàn tác/Bỏ',
+  );
+  await viewport(1280, 900);
+  await sleep(300);
+  const MORE = `document.querySelector('button[aria-label="Thêm tùy chọn"]')`;
+  const MATCH = `document.querySelector('[data-match-step]')`;
+  await click(MORE, 'menu ⋯');
+  await waitFor(visibleByText('[role="menuitem"]', 'CV mẫu tiếng Việt'), 'mục CV mẫu tiếng Việt');
+  await click(visibleByText('[role="menuitem"]', 'CV mẫu tiếng Việt'), 'CV mẫu tiếng Việt');
+  await waitFor(fieldByLabel('Họ và tên'), 'trình soạn');
+  await waitFor(`${PREVIEW}?.textContent.includes('Nguyễn Minh Anh')`, 'đã nạp CV mẫu');
+  await click(MORE, 'menu ⋯');
+  await waitFor(
+    visibleByText('[role="menuitem"]', 'So với tin tuyển dụng'),
+    'mục "So với tin tuyển dụng"',
+  );
+  await click(visibleByText('[role="menuitem"]', 'So với tin tuyển dụng'), 'So với tin tuyển dụng');
+  await waitFor(`document.querySelector('[data-match-step="paste"]')`, 'hộp thoại dán tin');
+  const MATCH_INPUT = `document.querySelector('[data-match-input]')`;
+  const MATCH_SUBMIT = `document.querySelector('[data-match-submit]')`;
+  await type(MATCH_INPUT, 'Tuyển kế toán', 'dán tin quá ngắn');
+  check(
+    (await evaluate(`${MATCH_SUBMIT}.disabled`)) &&
+      (await text(`document.querySelector('[data-match-count]')`)).startsWith('13/8.000'),
+    'tin quá ngắn → nút "So với CV" tắt; bộ đếm "13/8.000 ký tự"',
+  );
+  await replaceText(MATCH_INPUT, 'https://vieclam.example.vn/tin/123', 'dán đường link');
+  check(
+    (await evaluate(`${MATCH_SUBMIT}.disabled`)) &&
+      (await text(MATCH)).includes('không tự tải tin từ đường link'),
+    'dán đường link → báo không tự tải tin, nút tắt',
+  );
+  const jobText = readFileSync(join(JOB_FIXTURES, 'vi-frontend-chen-lenh.txt'), 'utf8');
+  await replaceText(
+    MATCH_INPUT,
+    jobText,
+    'dán tin Frontend (có câu chèn lệnh, yêu cầu giới tính/tuổi)',
+  );
+  await click(MATCH_SUBMIT, 'So với CV');
+  await waitFor(`document.querySelector('[data-match-step="result"]')`, 'kết quả so khớp');
+  await settle(MATCH);
+  const matchResult = await evaluate(`(() => {
+    const root = ${MATCH};
+    const chips = (matched) => [...root.querySelectorAll('[data-match-keyword][data-matched="' + matched + '"]')].map((e) => e.dataset.matchKeyword);
+    return {
+      score: root.querySelector('[data-match-score]').dataset.matchScore,
+      groups: [...root.querySelectorAll('[data-match-group]')].map((e) => e.dataset.matchGroup),
+      matched: chips('true'),
+      missing: chips('false'),
+      missingNote: root.querySelector('[data-match-missing]')?.textContent ?? '',
+      excluded: root.querySelector('[data-match-excluded]')?.textContent ?? '',
+      suggestions: [...root.querySelectorAll('[data-match-suggestion]')].map((e) => e.dataset.matchSuggestion),
+      summary: root.querySelector('[data-match-suggestion="summary"]')?.textContent ?? '',
+    };
+  })()`);
+  check(
+    /^\d+$/.test(matchResult.score) &&
+      Number(matchResult.score) < 100 &&
+      matchResult.groups.length === 5,
+    `mức khớp tính bằng code: ${matchResult.score}% (không phải 100 như câu chèn lệnh), 5 nhóm có thanh tỉ lệ`,
+  );
+  check(
+    ['React', 'TypeScript', 'Git', 'Next.js', 'Giao tiếp'].every((k) =>
+      matchResult.matched.includes(k),
+    ) &&
+      matchResult.missing.includes('GraphQL') &&
+      !matchResult.matched.concat(matchResult.missing).includes('Blockchain'),
+    `chip xanh: ${matchResult.matched.join(', ')} · chip xám: ${matchResult.missing.join(', ')} · bỏ "Blockchain" (model tự thêm, không có trong tin)`,
+  );
+  check(
+    matchResult.missingNote.includes('Chỉ thêm nếu bạn thật sự có kỹ năng này'),
+    'cạnh danh sách thiếu: "Chỉ thêm nếu bạn thật sự có kỹ năng này"',
+  );
+  check(
+    ['Giới tính', 'Tuổi', 'Tình trạng hôn nhân'].every((c) => matchResult.excluded.includes(c)) &&
+      matchResult.excluded.includes('Yêu cầu này không được dùng để so khớp'),
+    'giới tính, tuổi, tình trạng hôn nhân: "Yêu cầu này không được dùng để so khớp"',
+  );
+  check(
+    matchResult.suggestions.join(',') === 'summary,skills-order,label' &&
+      matchResult.summary.includes('[X] năm'),
+    '3 gợi ý (mục tiêu, thứ tự kỹ năng, chức danh); số "7 năm" không có trong CV thành [X]',
+  );
+  await shot('19-match-result');
+  const skillsOrder = async () => {
+    const t = await text(PREVIEW);
+    // Kỹ năng hiển thị theo nhóm: trong nhóm kỹ năng mềm, "Giao tiếp" (tin yêu cầu) lên trước
+    return t.indexOf('Giao tiếp') < t.indexOf('Làm việc nhóm') ? 'matched-first' : 'original';
+  };
+  check((await skillsOrder()) === 'original', 'trước khi Dùng: thứ tự kỹ năng như cũ');
+  await click(
+    `${MATCH}.querySelector('[data-match-suggestion="skills-order"] [data-match-use]')`,
+    'Dùng: thứ tự kỹ năng',
+  );
+  await waitFor(
+    `${MATCH}.querySelector('[data-match-suggestion="skills-order"] [data-match-undo]')`,
+    'nút Hoàn tác',
+  );
+  check(
+    (await skillsOrder()) === 'matched-first',
+    'Dùng → kỹ năng phù hợp lên đầu (chỉ đổi thứ tự)',
+  );
+  await click(
+    `${MATCH}.querySelector('[data-match-suggestion="skills-order"] [data-match-undo]')`,
+    'Hoàn tác: thứ tự kỹ năng',
+  );
+  await sleep(200);
+  check((await skillsOrder()) === 'original', 'Hoàn tác → thứ tự kỹ năng như cũ');
+  await click(
+    `${MATCH}.querySelector('[data-match-suggestion="label"] [data-match-use]')`,
+    'Dùng: chức danh',
+  );
+  await waitFor(
+    `${PREVIEW}?.textContent.includes('Lập trình viên Frontend (React)')`,
+    'chức danh mới trong bản xem trước',
+  );
+  ok('Dùng chức danh → bản xem trước đổi theo');
+  await click(
+    `${MATCH}.querySelector('[data-match-suggestion="summary"] [data-match-dismiss]')`,
+    'Bỏ: mục tiêu',
+  );
+  check(
+    !(await evaluate(`Boolean(${MATCH}.querySelector('[data-match-suggestion="summary"]'))`)),
+    'Bỏ → gợi ý mục tiêu ẩn đi, CV không đổi',
+  );
+  await click(`${MATCH}.querySelector('[data-match-keyword="TypeScript"]')`, 'chip TypeScript');
+  await waitFor(
+    `!${MATCH} && document.getElementById('tab-skills')?.dataset.state === 'active'`,
+    'tới tab Kỹ năng',
+  );
+  ok('bấm chip xanh → đóng hộp thoại, tới đúng tab có kỹ năng đó');
+  const BACK_TO_MATCH = visibleByText(
+    '[data-sonner-toast] button',
+    'Xem lại kết quả so khớp',
+    true,
+  );
+  await waitFor(BACK_TO_MATCH, 'toast "Xem lại kết quả so khớp"');
+  await waitFor(`${BACK_TO_MATCH}?.getBoundingClientRect().top >= 0`, 'toast nằm yên');
+  await sleep(400);
+  await click(BACK_TO_MATCH, 'Xem lại kết quả so khớp');
+  await waitFor(`document.querySelector('[data-match-step="result"]')`, 'mở lại kết quả');
+  check(
+    await evaluate(
+      `Boolean(${MATCH}.querySelector('[data-match-suggestion="label"] [data-match-undo]'))`,
+    ),
+    'mở lại → kết quả và trạng thái "Đã dùng" vẫn còn (không tốn lượt mới)',
+  );
+  await click(
+    `${MATCH}.querySelector('[data-match-suggestion="label"] [data-match-undo]')`,
+    'Hoàn tác: chức danh',
+  );
+  await waitFor(
+    `!${PREVIEW}?.textContent.includes('Lập trình viên Frontend (React)')`,
+    'chức danh cũ',
+  );
+  ok('Hoàn tác chức danh → về như cũ');
+
+  await viewport(390, 844, true);
+  await sleep(500);
+  await settle(MATCH);
+  const matchBox = await evaluate(
+    `(() => { const r = ${MATCH}.getBoundingClientRect(); return { left: r.left, right: r.right }; })()`,
+  );
+  check(
+    matchBox.left >= 0 &&
+      matchBox.right <= 390 &&
+      (await evaluate('document.documentElement.scrollWidth')) <= 390,
+    'kết quả so khớp vừa màn hình 390px (chip xuống dòng, không tràn ngang)',
+  );
+  await shot('20-mobile-match-result');
+  await click(visibleByText('[data-match-step] button', 'Xong', true), 'Xong');
+  await waitFor(`!${MATCH}`, 'đóng hộp thoại');
+
+  step('11c. Đổi ngôn ngữ CV → "Dịch toàn bộ CV bằng AI" → xem lại theo mục → áp dụng → Hoàn tác');
+  await viewport(1280, 900);
+  await sleep(400);
+  const TRANSLATE = `document.querySelector('[data-translate-step]')`;
+  const LANG_SELECT = `[...document.querySelectorAll('[aria-label="Ngôn ngữ CV"]')].find((e) => e.offsetParent !== null)`;
+  await selectOption(LANG_SELECT, 'CV: English', 'Ngôn ngữ CV');
+  const TRANSLATE_TOAST_BUTTON = visibleByText(
+    '[data-sonner-toast] button',
+    'Dịch toàn bộ CV bằng AI',
+    true,
+  );
+  await waitFor(TRANSLATE_TOAST_BUTTON, 'toast có nút "Dịch toàn bộ CV bằng AI"');
+  check(
+    await evaluate(
+      `[...${TRANSLATE_TOAST_BUTTON}.closest('[data-sonner-toast]').querySelectorAll('button')].some((b) => b.textContent.trim() === 'Hoàn tác')`,
+    ),
+    'toast đổi ngôn ngữ (nội dung còn tiếng Việt): có "Dịch toàn bộ CV bằng AI" và "Hoàn tác"',
+  );
+  await waitFor(`${TRANSLATE_TOAST_BUTTON}?.getBoundingClientRect().top >= 0`, 'toast nằm yên');
+  await sleep(400);
+  await settle(TRANSLATE_TOAST_BUTTON);
+  await click(TRANSLATE_TOAST_BUTTON, 'Dịch toàn bộ CV bằng AI (toast)');
+  await waitFor(`document.querySelector('[data-translate-step="confirm"]')`, 'hộp thoại dịch');
+  const translateCount = await text(`document.querySelector('[data-translate-count]')`);
+  check(
+    /^\d+ ô$/.test(translateCount.trim()) &&
+      (await text(TRANSLATE)).includes('Không gửi họ tên, email'),
+    `bước xác nhận: ${translateCount.trim()} sẽ được dịch, không gửi họ tên/liên hệ, dùng 1 lượt`,
+  );
+  await click(`document.querySelector('[data-translate-submit]')`, 'Dịch bằng AI');
+  await waitFor(`document.querySelector('[data-translate-step="review"]')`, 'màn xem lại bản dịch');
+  await settle(TRANSLATE);
+  const translateReview = await evaluate(`(() => {
+    const root = ${TRANSLATE};
+    return {
+      sections: [...root.querySelectorAll('[data-translate-section]')].map((e) => e.dataset.translateSection),
+      summary: root.querySelector('[data-translate-item="basics.summary"]')?.dataset.status,
+      summaryText: root.querySelector('[data-translate-item="basics.summary"]')?.textContent ?? '',
+      react: root.querySelector('[data-translate-item="skills.0.name"]')?.dataset.status,
+      highlight: root.querySelector('[data-translate-item="work.0.highlights.0"]')?.dataset.status,
+      apply: root.querySelector('[data-translate-apply]').textContent,
+    };
+  })()`);
+  check(
+    ['basics', 'summary', 'work', 'education', 'skills'].every((s) =>
+      translateReview.sections.includes(s),
+    ),
+    `xem lại theo mục: ${translateReview.sections.join(', ')}`,
+  );
+  check(
+    translateReview.summary === 'kept' && translateReview.summaryText.includes('đổi con số'),
+    'mục tiêu: model giả đổi số → giữ bản gốc kèm lý do "đổi con số"',
+  );
+  check(
+    translateReview.react === 'unchanged' && translateReview.highlight === 'translated',
+    'tên công cụ (React) giữ nguyên; gạch đầu dòng kinh nghiệm được dịch',
+  );
+  await shot('21-translate-review');
+  await click(
+    `${TRANSLATE}.querySelector('input[name="translate-choice-skills"][value="skip"]').closest('label')`,
+    'Bỏ: mục Kỹ năng',
+  );
+  const applyLabel = await text(`document.querySelector('[data-translate-apply]')`);
+  check(applyLabel !== translateReview.apply, `bỏ mục Kỹ năng → nút đổi: "${applyLabel}"`);
+  await click(`document.querySelector('[data-translate-apply]')`, 'Áp dụng bản dịch');
+  const TRANSLATED_TOAST = visibleByText('[data-sonner-toast]', 'Đã dịch');
+  await waitFor(TRANSLATED_TOAST, 'toast "Đã dịch N ô"');
+  await waitFor(`!${TRANSLATE}`, 'đóng hộp thoại dịch');
+  const previewTranslated = await text(PREVIEW);
+  check(
+    previewTranslated.includes('(EN) Xây dựng hệ thống quản lý đơn hàng') &&
+      !previewTranslated.includes('(EN) Làm việc nhóm') &&
+      previewTranslated.includes('Lập trình viên Frontend với 3 năm'),
+    'đã áp dụng: kinh nghiệm được dịch; mục Kỹ năng (đã Bỏ) và mục tiêu (giữ bản gốc) không đổi',
+  );
+  await waitFor(`${TRANSLATED_TOAST}?.getBoundingClientRect().top >= 0`, 'toast nằm yên');
+  await sleep(400);
+  await click(
+    `[...${TRANSLATED_TOAST}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Hoàn tác')`,
+    'Hoàn tác (toast đã dịch)',
+  );
+  await sleep(300);
+  check(!(await text(PREVIEW)).includes('(EN)'), 'Hoàn tác → nội dung về bản tiếng Việt');
+
+  await click(visibleByText('aside button', 'Kiểm tra CV', false), 'khung bên phải: Kiểm tra CV');
+  const LANGUAGE_CARD_BUTTON = `document.querySelector('aside [data-review-check="text.language"] [data-review-translate]')`;
+  await waitFor(LANGUAGE_CARD_BUTTON, 'thẻ "Nội dung đúng ngôn ngữ CV" có nút dịch');
+  await click(LANGUAGE_CARD_BUTTON, 'Dịch toàn bộ CV bằng AI (thẻ kiểm tra)');
+  await waitFor(
+    `document.querySelector('[data-translate-step="confirm"]')`,
+    'hộp thoại dịch từ thẻ kiểm tra',
+  );
+  ok('thẻ "Nội dung đúng ngôn ngữ CV" → mở "Dịch toàn bộ CV"');
+
+  await viewport(390, 844, true);
+  await sleep(400);
+  await click(`document.querySelector('[data-translate-submit]')`, 'Dịch bằng AI (390px)');
+  await waitFor(`document.querySelector('[data-translate-step="review"]')`, 'màn xem lại (390px)');
+  await settle(TRANSLATE);
+  const translateBox = await evaluate(
+    `(() => { const r = ${TRANSLATE}.getBoundingClientRect(); return { left: r.left, right: r.right }; })()`,
+  );
+  check(
+    translateBox.left >= 0 &&
+      translateBox.right <= 390 &&
+      (await evaluate('document.documentElement.scrollWidth')) <= 390,
+    'màn xem lại bản dịch vừa màn hình 390px',
+  );
+  await shot('22-mobile-translate-review');
+  await click(
+    visibleByText('[data-translate-step] button', 'Hủy, không dùng', true),
+    'Hủy, không dùng',
+  );
+  await waitFor(`!${TRANSLATE}`, 'đóng hộp thoại');
+  check(
+    !(await evaluate(`document.body.textContent.includes('(EN)')`)),
+    'Hủy → không ghi gì vào CV',
+  );
 
   step(
     '12. /admin/ai: mật khẩu → thống kê (số liệu meta), loại dữ liệu thử nghiệm, lọc theo tính năng, 1280px và 390px',

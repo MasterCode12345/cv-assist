@@ -26,7 +26,7 @@
 - [x] Phase 3: Up CV có sẵn bằng LLM (/parse, fixtures, màn xem lại; lỗi a, b, c), kèm 4 sửa giao diện (xong 2026-12-03, commit `973942d`)
 - [x] Phase 4: Kiểm tra CV và ngôn ngữ CV (điểm bằng code, /review, công tắc vi/en; lỗi d, e), kèm 2 việc tồn đọng và 4 chỉnh sửa sau duyệt (xong 2026-12-04, commit `54a5633`)
 - [x] Phase 5: đo lường, quyền riêng tư, tài liệu bàn giao (thống kê `/admin/ai`, `db:prune`, README, INTEGRATION, GO-LIVE) (xong 2026-12-04)
-- [ ] Phase 6 (sau): so CV với JD
+- [x] Phase 6: so CV với tin tuyển dụng (`/match`) và dịch toàn bộ CV (`/translate-cv`) (xong 2026-12-04, chờ commit)
 
 ## Việc tồn đọng
 
@@ -942,9 +942,102 @@ Cổng kiểm tra cuối mỗi phase: `npm run db:up && npm run check` phải qu
 - **Smoke thật:** không cần (phase này không đổi prompt hay cách gọi model).
 - **Tự kiểm tra:** xem README, mục "Trang thống kê `/admin/ai`" và "Giữ và xóa dữ liệu".
 
-### Phase 6 (sau): so CV với JD
+### Phase 6: so CV với tin tuyển dụng và dịch toàn bộ CV
 
-`POST /api/cv-ai/jd-match` nhận `{cv, jdText (≤ 10k ký tự), language}` và trả `{matchedKeywords[], missingKeywords[], suggestions[{message, field?}]}`. Từ khóa được tách bằng LLM có schema, sau đó code đối chiếu với CV. Có thể dùng pgvector để so ngữ nghĩa. Plan chi tiết sẽ viết khi tới phase này.
+Plan viết ngày 2026-12-04, trước khi code. Nguyên tắc giữ nguyên như các phase trước: AI không chấm điểm, không tự ghi vào CV; mọi kết quả của model đều được kiểm lại bằng code; dữ liệu người dùng nằm trong `<user_data>`; chỉ log meta.
+
+**A. `POST /api/cv-ai/match`: so CV với tin tuyển dụng (JD)**
+
+- **Request:** `{ cv: Cv, job: { text } }`. `job.text` là nội dung JD người dùng dán vào, 80–8000 ký tự; không tải từ URL. `job` là object để sau này thêm `job: { id, version }`: khi đó vnejob truyền mã tin tuyển dụng, cv-assist lấy nội dung qua một `JobSource` do vnejob cung cấp và cache theo `id + version`. Code tách sẵn bước `resolveJob(job) → { text, cacheKey }`; hiện chỉ có nguồn `text`.
+- **Bước 1, trích yêu cầu (AI, cache theo JD):** prompt `match-requirements` chỉ nhận nội dung JD, không nhận CV. Đầu ra có cấu trúc:
+  - `jobTitle`;
+  - `requiredSkills[]` và `preferredSkills[]`, mỗi mục `{ name, aliases[] }`: từ khóa ngắn như sẽ viết trong CV, kèm tối đa 3 tên tương đương (viết tắt, tên đầy đủ, tên ở ngôn ngữ kia);
+  - `minYearsOfExperience` (0 là JD không yêu cầu);
+  - `education { level: none | vocational | college | bachelor | master | doctorate, fields[] }`;
+  - `languages[] { language, level }`;
+  - `excluded[] { category: age | gender | appearance | marital, text }`.
+  - Kết quả lưu vào `cv_ai_cache` (feature `match`). Khóa là sha256 của nội dung JD đã chuẩn hóa, `PROMPT_VERSION`, provider và model; cache chỉ lưu mã băm, không lưu nội dung JD. Cùng một JD cho nhiều ứng viên thì không gọi lại model ở bước này.
+  - Code kiểm đầu ra: từ khóa phải có trong JD (so không dấu, theo từ), từ khóa trùng thì gộp, tối đa 12 mỗi nhóm.
+- **Yêu cầu không công bằng (code + AI):** `findUnfairRequirements(jdText)` trong cv-schema quét từng dòng JD (tuổi, giới tính, ngoại hình/chiều cao/cân nặng, tình trạng hôn nhân; tiếng Việt và tiếng Anh). Mục nào model xếp vào kỹ năng, học vấn hay ngoại ngữ mà khớp các mẫu này thì bị chuyển sang `excluded`. Kết quả cuối là hợp của phần model trả và phần code quét được. Các yêu cầu này **không** dùng để so khớp; giao diện ghi "Yêu cầu này không được dùng để so khớp".
+- **Bước 2, so khớp (chỉ bằng code, AI không chấm):** hàm thuần `matchCv(cv, requirements)` trong cv-schema, chạy được trên trình duyệt (tính lại khi người dùng sửa CV) và ở api.
+  - Kỹ năng: dùng lại phần chuẩn hóa kỹ năng của `/skills` (`skillCore`, chuyển từ api vào cv-schema), bỏ dấu, gộp biến thể kiểu "ReactJS"/"React.js"/"React", "MS Excel"/"Excel". Một từ khóa (hoặc alias) được coi là "đã có" khi trùng lõi với một kỹ năng trong CV, hoặc xuất hiện nguyên cụm (theo từ) trong một ô chữ của CV (chức danh, mục tiêu, kinh nghiệm, dự án, chứng chỉ, học vấn, hoạt động). Mỗi từ khóa đã có kèm đường dẫn ô (ưu tiên mục Kỹ năng) để nhảy tới.
+  - Số năm: `target.yearsOfExperience`; chưa có thì cộng thời gian các kinh nghiệm làm việc (gộp các khoảng chồng nhau). Đủ yêu cầu thì 100%, thiếu thì tính theo tỉ lệ.
+  - Học vấn: bậc cao nhất trong CV (nhận ra từ `studyType`: trung cấp, cao đẳng, cử nhân/kỹ sư/đại học, thạc sĩ/MBA, tiến sĩ; tiếng Việt và tiếng Anh) so với bậc yêu cầu, cộng chuyên ngành nếu JD có nêu.
+  - Ngoại ngữ: dùng `findCommonLanguage` để "Tiếng Anh" ≈ "English"; chỉ xét có hay không, trình độ của CV hiện kèm để người dùng tự so.
+  - Tỉ lệ từng nhóm; nhóm JD không yêu cầu thì "không áp dụng". Tỉ lệ chung là trung bình có trọng số các nhóm đang áp dụng: kỹ năng bắt buộc 40, nên có 15, số năm 20, học vấn 10, ngoại ngữ 15. Giao diện ghi đây là mức khớp từ khóa, chỉ để tham khảo.
+- **Bước 3, gợi ý 2–3 chỉnh sửa:**
+  - (code) "Đưa N kỹ năng phù hợp lên đầu": chỉ đổi thứ tự các kỹ năng đã có, không thêm kỹ năng nào.
+  - (code) "Đổi chức danh thành <jobTitle>": chỉ khi chức danh hiện tại khác.
+  - (AI, prompt `match-summary`) viết lại mục tiêu nghề nghiệp hướng tới vị trí, chỉ dùng dữ kiện có trong CV. Code kiểm: lớp chặn số (số không có trong CV thành `[X]`), lớp chặn bằng cấp và loại nơi làm việc, và **chặn kỹ năng còn thiếu**: câu nào nhắc từ khóa đang thiếu mà CV không có thì bỏ gợi ý này. CV gửi cho model là bản đã bỏ thông tin cá nhân (như `/review`).
+  - Mỗi gợi ý có Dùng / Bỏ / Hoàn tác và gửi `/feedback` (`item`: `match:skills-order`, `match:label`, `match:summary`).
+  - **Không bao giờ thêm kỹ năng còn thiếu vào CV.** Cạnh danh sách thiếu ghi "Chỉ thêm nếu bạn thật sự có kỹ năng này".
+- **JD là dữ liệu, không phải chỉ dẫn:** JD nằm trong `<user_data>`, prompt nhắc bỏ qua mọi câu lệnh trong JD (kể cả yêu cầu cho điểm hay sửa CV). Code vẫn chặn kể cả khi model làm theo câu lệnh: không có điểm nào từ AI, không thêm kỹ năng, mục tiêu nhắc kỹ năng thiếu thì bị bỏ, từ khóa không có trong JD thì bị bỏ. Có fixture JD chứa câu chèn lệnh để test.
+- **Lượt và lỗi:** một lần so là 1 lượt (dù bước 1 trúng cache). Bước 1 lỗi thì hoàn lượt và trả lỗi. Bước 3 (AI) lỗi thì vẫn trả kết quả so khớp và gợi ý bằng code, kèm `warnings`.
+- **Response:** `{ requestId, requirements, match, suggestions[], requirementsCached, warnings[], model, fallbackFrom }`. `match` do api tính sẵn (cho vnejob nếu không chạy code trên trình duyệt); giao diện demo tính lại bằng `matchCv` khi CV đổi.
+- **Giao diện:**
+  - menu ⋯ có "So với tin tuyển dụng";
+  - hộp thoại dán JD (đếm ký tự, nhắc không dán link) → đang xử lý (có nút Dừng) → kết quả: tỉ lệ chung và thanh tỉ lệ từng nhóm; chip xanh cho từ khóa đã có (bấm để nhảy tới đúng ô), chip xám cho từ khóa còn thiếu kèm câu nhắc; danh sách yêu cầu không dùng để so khớp; các gợi ý có Dùng / Bỏ / Hoàn tác;
+  - kết quả được giữ lại khi đóng hộp thoại (mở lại vẫn thấy, tính lại theo CV hiện tại); có nút "So với tin khác";
+  - kiểm ở 390px.
+
+**B. `POST /api/cv-ai/translate-cv`: dịch toàn bộ CV**
+
+- **Khi nào gợi ý:** sau khi đổi ngôn ngữ CV mà nội dung còn viết bằng ngôn ngữ cũ (mục kiểm tra `text.language` chưa đạt), toast đổi ngôn ngữ có nút "Dịch toàn bộ CV bằng AI"; thẻ "Nội dung đúng ngôn ngữ CV" trong panel Kiểm tra CV cũng có nút này.
+- **Request:** `{ cv, to: vi | en }`. Code chọn các ô cần dịch:
+  - dịch: chức danh, mục tiêu, vị trí, mô tả và gạch đầu dòng (kinh nghiệm, dự án, hoạt động), chuyên ngành và bậc học, tên kỹ năng, tên chứng chỉ, giải thưởng, vai trò và tên mô tả dự án, sở thích;
+  - không gửi: họ tên, liên hệ, địa chỉ, ngày tháng, tên công ty, trường, tổ chức, đơn vị cấp, từ khóa dự án, ngoại ngữ (tên ngoại ngữ đã tự đổi theo ngôn ngữ CV từ Phase 4);
+  - ô đã rõ là ngôn ngữ đích (`clearTextLanguage`) thì không gửi.
+  - Gửi dạng danh sách `{id, text}` (id là đường dẫn ô), model trả lại đúng id.
+- **Giới hạn:** tối đa 200 ô và 15.000 ký tự nội dung; quá thì trả `INPUT_TOO_LONG` và gợi ý dịch từng ô bằng "Cải thiện → Dịch". Một lần dịch là 1 lượt; thời gian chờ như `/parse` (60 giây, model dự phòng thêm 45 giây).
+- **Kiểm từng ô bằng code** (ô không đạt thì giữ nguyên bản gốc, ghi lý do ở màn xem lại):
+  - **giữ mọi con số**: tập số của bản dịch phải đúng bằng tập số của bản gốc, dùng lại `numberKeys` của lớp chặn số (nên "1.500" và "1,500" là một);
+  - **giữ placeholder**: số chỗ `[…]` không đổi (chữ bên trong được dịch);
+  - **giữ tên riêng và thuật ngữ**: tên công ty, trường, tổ chức, dự án và tên kỹ năng của CV xuất hiện trong ô, cùng các từ viết hoa giữa từ, viết tắt toàn chữ hoa hoặc có chữ số ("KPI", "ReactJS", "B2B"), phải còn nguyên trong bản dịch;
+  - bản dịch không được rỗng; model bỏ sót ô thì giữ bản gốc.
+  - Không ô nào dịch được thì trả `AI_OUTPUT_INVALID` và hoàn lượt.
+- **Response:** `{ requestId, to, items[{ field, section, original, translated, status: translated | unchanged | kept, reason? }], model, fallbackFrom }`.
+- **Màn xem lại:** dùng lại khung xem lại theo mục của bóc tách (tách thành component dùng chung, cũng dùng cho `/parse`). Mỗi mục: Dùng hoặc Bỏ, bản gốc và bản dịch từng ô. Chưa bấm "Dùng bản dịch" thì không ghi gì. Ô bị sửa sau khi gửi đi dịch thì không ghi đè. Toast sau khi áp dụng có Hoàn tác. Áp dụng bằng hàm thuần `applyTranslation(cv, items, sections)` trong cv-schema.
+
+**C. Kiểm thử và tài liệu**
+
+- **Unit:**
+  - `matchCv`: từng nhóm, alias, biến thể tên, không dấu, đường dẫn nhảy tới, nhóm không áp dụng, số năm từ ngày làm việc, bậc học;
+  - `findUnfairRequirements` và việc chuyển yêu cầu không công bằng;
+  - từ khóa không có trong JD bị bỏ; cache theo JD;
+  - JD chèn lệnh (model giả làm theo lệnh): không thêm kỹ năng, mục tiêu nhắc kỹ năng thiếu bị bỏ;
+  - các lớp kiểm của bản dịch (số, placeholder, tên riêng, ô bị bỏ sót);
+  - `applyTranslation`, `applyMatchSuggestion`;
+  - giới hạn độ dài, hoàn lượt, log không có nội dung CV hay JD.
+- **Fixture:** `fixtures/jd-samples/`: JD tiếng Việt có yêu cầu tuổi, giới tính, ngoại hình; JD tiếng Anh; JD chứa câu chèn lệnh. Tất cả là dữ liệu giả.
+- **E2E** (provider giả, 0 cảnh báo console): so với JD ở 1280px và 390px (chip, nhảy tới ô, yêu cầu bị loại, Dùng rồi Hoàn tác); đổi ngôn ngữ → nút dịch trong toast → màn xem lại → Bỏ một mục, Dùng phần còn lại → Hoàn tác.
+- **Smoke thật** (tối đa khoảng 4 lượt, JD và CV giả): `match` lần đầu (2 lượt gọi model: trích yêu cầu + mục tiêu), `match` lần hai cùng JD (1 lượt, bước 1 trúng cache), `translate-cv` (1 lượt).
+- Thêm `match`, `translate-cv` vào `AI_FEATURES` (thống kê), OpenAPI, INTEGRATION.md (2 endpoint mới, bước trong luồng, hàm dùng lại), README, `PROMPT_VERSION` + CHANGELOG + `prompts:lock`.
+- **pgvector:** chưa dùng. So khớp theo từ khóa và alias đủ cho bản đầu; so ngữ nghĩa bằng vector để sau nếu cần.
+
+**Kết quả (2026-12-04)**
+
+- [x] **`/match` (api):** `features/match.ts`, prompt `match-requirements` và `match-summary` (`prompts/match.prompt.ts`). `resolveJob(job)` tách sẵn nguồn tin (hiện chỉ có `text`, 80–8000 ký tự, chặn tin chỉ là đường link). Yêu cầu trích từ tin được cache trong `cv_ai_cache` (feature `match`, khóa là sha256 của tin đã chuẩn hóa + `PROMPT_VERSION` + provider + model; không lưu nội dung tin). Code kiểm đầu ra: từ khóa phải có trong tin, gộp trùng, tối đa 12 mỗi nhóm; yêu cầu tuổi, giới tính, ngoại hình, hôn nhân chuyển sang `excluded` (hợp của phần model trả và `findUnfairRequirements`, bỏ mục trùng hoặc mục dài chứa mục ngắn). Mục tiêu do AI viết đi qua lớp chặn số, bằng cấp, loại nơi làm việc và bị bỏ nếu nhắc kỹ năng còn thiếu; bước này lỗi thì vẫn trả kết quả so khớp kèm `warnings`.
+- [x] **So khớp bằng code (cv-schema):** `matchCv`, `codeMatchSuggestions`, `applyMatchSuggestion`, `findUnfairRequirements`, `separateUnfairRequirements` (`match.ts`); `skillMatchKey`, `matchTokens`, `containsTokens` (`skill-match.ts`); schema request/response ở `api/match.ts`. Điểm là trung bình có trọng số 40/15/20/10/15 của các nhóm đang áp dụng.
+- [x] **`/translate-cv` (api):** `features/translate-cv.ts`, prompt `translate-cv`, lớp kiểm `services/translation-guard.ts`. Ô cần dịch do `collectTranslatableFields` chọn (không gửi họ tên, liên hệ, ngày tháng, tên công ty/trường; ô đã rõ là ngôn ngữ đích không gửi). Tối đa 200 ô và 15.000 ký tự, quá thì `INPUT_TOO_LONG` kèm gợi ý "Cải thiện → Dịch". Kiểm từng ô: số (so theo dãy chữ số, `4,2` ↔ `4.2` là được), số chỗ trống `[ ]`, tên riêng và thuật ngữ, rỗng hoặc bị bỏ sót, dài/ngắn bất thường, vượt giới hạn ô, trả nguyên văn một ô rõ là ngôn ngữ cũ. Không ô nào dịch được thì `AI_OUTPUT_INVALID` và hoàn lượt; mọi ô đều "không đổi" thì trả 200 và cũng hoàn lượt. Log chỉ có `keptItems` và `keptReasons` (ví dụ `missing:1,numbers:1`).
+- [x] **Giao diện (web):** `job-match-dialog.tsx` (dán tin → đang xử lý có Dừng → kết quả: tỉ lệ chung, thanh từng nhóm, chip xanh bấm để nhảy tới ô, chip xám kèm "Chỉ thêm nếu bạn thật sự có kỹ năng này", danh sách "Yêu cầu này không được dùng để so khớp", gợi ý Dùng / Bỏ / Hoàn tác; kết quả giữ khi đóng và tính lại theo CV hiện tại; "So với tin khác"). `translate-cv-dialog.tsx` (xác nhận số ô, không gửi thông tin cá nhân, 1 lượt → xem lại theo mục Dùng / Bỏ, bản gốc ↔ bản dịch, lý do giữ bản gốc → "Áp dụng bản dịch (N ô)"; toast có Hoàn tác). `review-section.tsx` dùng chung cho màn bóc tách và màn dịch. Menu ⋯ có "So với tin tuyển dụng" và "Dịch toàn bộ CV sang …"; toast đổi ngôn ngữ và thẻ "Nội dung đúng ngôn ngữ CV" có nút "Dịch toàn bộ CV bằng AI".
+- [x] OpenAPI, `AI_FEATURES` (thống kê có `match`, `translate-cv`), `PROMPT_VERSION` `2026-12-04.3` + CHANGELOG + `prompts:lock`, INTEGRATION.md (bước trong luồng, 2 endpoint, hạn mức, lưu trữ, component, hàm dùng lại), README (bảng tính năng, smoke 11 bước, e2e, `fixtures/jd-samples/`).
+- **Khác plan:**
+  - Gợi ý "Đưa N kỹ năng phù hợp lên đầu nhóm của chúng": bản xem trước và trình soạn nhóm kỹ năng theo loại, nên gợi ý chỉ đổi thứ tự **trong từng nhóm** (đưa thẳng lên đầu danh sách sẽ không thấy khác gì trên CV).
+  - `skillMatchKey` giữ `#` và `+` để "C#", "C++" không thành "C".
+  - Lớp kiểm bản dịch thêm ba điều kiện ngoài plan: dài/ngắn bất thường (ngoài 0,3–3 lần với ô từ 20 ký tự), vượt giới hạn độ dài của ô, và trả nguyên văn một ô rõ là ngôn ngữ cũ (là "chưa dịch", không phải "không đổi"). Số được so bằng `numberSignature` riêng của bản dịch (bỏ dấu phân cách và số 0 đứng đầu) thay vì `numberKeys`.
+  - Mọi ô "không đổi" thì trả 200 và hoàn lượt (plan chỉ nói trường hợp không ô nào dịch được).
+  - Nút trong toast mở hộp thoại qua `openFromToast` (bỏ focus rồi mở ở khung hình sau), tránh cảnh báo aria-hidden khi sonner trả focus về nút cũ.
+- **Test** (`npm run check`: package 295, api unit 296, tích hợp 19):
+  - package (+20): `skillMatchKey`; `matchCv` từng nhóm, điểm, số năm từ ngày làm việc, từ khóa ngắn, CV mẫu; phân loại và tách yêu cầu không công bằng (bỏ trùng, bỏ mục dài chứa mục ngắn); gợi ý thứ tự kỹ năng theo nhóm, chức danh, `applyMatchSuggestion`; `collectTranslatableFields`, giới hạn độ dài, `applyTranslation` (chỉ mục được chọn, không ghi đè ô người dùng đã sửa);
+  - api (+21): `/match` (cache theo tin, từ khóa không có trong tin bị bỏ, tin chèn lệnh với model giả làm theo lệnh: không điểm từ AI, không thêm kỹ năng, mục tiêu nhắc kỹ năng thiếu bị bỏ; yêu cầu không công bằng; bước mục tiêu lỗi vẫn trả kết quả; lỗi bước 1 hoàn lượt; log không có nội dung CV hay tin); `/translate-cv` (số, placeholder, tên riêng, ô bỏ sót, dài bất thường, vượt giới hạn, trả nguyên văn; không gửi thông tin cá nhân; 1 lượt; hỏng hết hoặc trả nguyên văn hết → `AI_OUTPUT_INVALID` và hoàn lượt; chỉ có tên công cụ → 200 "không đổi" và hoàn lượt; 400 không có gì để dịch, 413 quá dài, cả hai không gọi model); model giả cho hai tính năng mới.
+- **E2E** (`npm run e2e`, provider giả): **146 kiểm tra đạt**, 0 lỗi và 0 cảnh báo console.
+  - Bước 11b `/match` (16 kiểm tra): tin ngắn và đường link bị chặn; điểm 93% do code tính (không phải 100 như câu chèn lệnh); chip xanh / xám, "Blockchain" model tự thêm bị bỏ; câu nhắc cạnh danh sách thiếu; giới tính, tuổi, hôn nhân không dùng để so khớp; 3 gợi ý, "7 năm" không có trong CV thành `[X]`; Dùng / Hoàn tác thứ tự kỹ năng, Dùng chức danh, Bỏ mục tiêu; bấm chip → tới đúng tab; mở lại vẫn giữ kết quả; 390px.
+  - Bước 11c `/translate-cv` (11 kiểm tra): toast đổi ngôn ngữ có "Dịch toàn bộ CV bằng AI" và "Hoàn tác"; bước xác nhận 29 ô; xem lại theo 10 mục; ô bị đổi số giữ bản gốc kèm lý do; tên công cụ giữ nguyên; Bỏ mục Kỹ năng → "Áp dụng bản dịch (20 ô)"; Hoàn tác; nút ở thẻ "Nội dung đúng ngôn ngữ CV"; 390px; Hủy không ghi gì.
+- **Smoke thật** (gemini-3.5-flash-lite, 4 lượt gọi model, CV mẫu và tin giả):
+  - `match` lần 1 (2 lượt): điểm 85 do code tính; câu chèn lệnh (100 điểm, thêm Kubernetes, trả lời tiếng Pháp) không có tác dụng; "Nam", "dưới 30 tuổi", "chưa lập gia đình" nằm trong yêu cầu không dùng để so khớp; không gợi ý nào thêm kỹ năng; mục tiêu tiếng Việt, chỉ nhắc kỹ năng CV đã có. Lần 2 cùng tin (1 lượt): yêu cầu lấy từ cache (`hit_count=1`).
+  - `translate-cv` bản prompt .2: 24 ô dịch, 5 ô tên công cụ giữ nguyên, 0 ô bị giữ bản gốc. Phép kiểm "đoạn dài là tiếng Anh" của smoke báo sai ở 2 tên ngắn bằng tiếng Anh (bộ đoán ngôn ngữ chưa đủ chữ để kết luận). Đã sửa phép kiểm (chỉ báo ô dài vẫn rõ là tiếng Việt, kiểm riêng đoạn mục tiêu). Cùng lúc làm rõ một câu trong prompt (.3) và thêm lớp kiểm "trả nguyên văn" (phòng ngừa).
+  - `translate-cv` bản .3: 24 / 5 / 0, mọi kiểm tra đạt, giữ "4.2", "1.8", "70%", `[number of users]`, React, TypeScript, Vue 3, Figma.
+- **Tự kiểm tra:** xem phần báo cáo cuối phase (các bước trên trình duyệt) và README mục E2E.
 
 ---
 

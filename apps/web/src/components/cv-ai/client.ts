@@ -5,16 +5,20 @@ import {
   ErrorResponseSchema,
   HEADERS,
   ImproveTextResponseSchema,
+  MatchResponseSchema,
   PARSE_FORM_FIELDS,
   ParseResponseSchema,
   ReviewResponseSchema,
   RewriteBulletsResponseSchema,
   SkillsResponseSchema,
   SummaryStreamEventSchema,
+  TranslateCvResponseSchema,
   type AiDraftRequest,
   type Cv,
   type ErrorCode,
   type ImproveTextRequest,
+  type JobInput,
+  type Language,
   type ParseResponse,
   type RewriteBulletsRequest,
   type SkillsRequestInput,
@@ -133,6 +137,29 @@ export function createCvAiClient(options: CvAiClientOptions = {}) {
         '/cv-ai/review',
         { cv: { ...cv, basics: { ...cv.basics, image: '' } } },
         ReviewResponseSchema,
+        signal,
+      ),
+    /**
+     * "So với tin tuyển dụng": AI trích yêu cầu của tin (cache theo nội dung tin), CODE so với CV
+     * (`matchCv`), kèm tối đa 3 gợi ý. Không ghi gì vào CV. Một lần so = 1 lượt.
+     * `job`: hiện là `{ text }` (người dùng dán); sau này vnejob có thể truyền mã tin.
+     */
+    match: (cv: Cv, job: JobInput, signal?: AbortSignal) =>
+      postJson(
+        '/cv-ai/match',
+        { cv: { ...cv, basics: { ...cv.basics, image: '' } }, job },
+        MatchResponseSchema,
+        signal,
+      ),
+    /**
+     * "Dịch toàn bộ CV bằng AI" sang `to`. Kết quả từng ô kèm trạng thái kiểm tra; không ghi gì vào
+     * CV (áp bằng `applyTranslation` sau khi người dùng duyệt). Một lần dịch = 1 lượt.
+     */
+    translateCv: (cv: Cv, to: Language, signal?: AbortSignal) =>
+      postJson(
+        '/cv-ai/translate-cv',
+        { cv: { ...cv, basics: { ...cv.basics, image: '' } }, to },
+        TranslateCvResponseSchema,
         signal,
       ),
     rewriteBullets: (

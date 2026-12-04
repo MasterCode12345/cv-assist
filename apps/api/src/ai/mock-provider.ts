@@ -156,6 +156,48 @@ function mockJson(prompt: string): unknown {
     );
     return { bullets };
   }
+  // /match bước 1: trích yêu cầu từ tin tuyển dụng bằng cách dò từ khóa có sẵn. Cố ý đưa một yêu cầu
+  // về tuổi/giới tính vào danh sách kỹ năng và thêm một kỹ năng KHÔNG có trong tin, để thấy code
+  // tách yêu cầu không công bằng và bỏ từ khóa không có căn cứ.
+  if (prompt.includes('Extract its concrete, checkable requirements'))
+    return mockJobRequirements(data);
+  // /match bước 3: mục tiêu nghề nghiệp theo vị trí; cố ý có số không có trong CV ("7 năm") để thấy
+  // lớp chặn số liệu đổi thành [X]
+  if (prompt.includes('Write a new career objective')) {
+    const title = field(data, 'Target position').replace(/^\(not stated\)$/, '');
+    const matched = field(data, 'Requirements the CV already shows')
+      .split(', ')
+      .filter((s) => s && s !== '(none)')
+      .slice(0, 3);
+    const skills = matched.join(en ? ' and ' : ' và ') || (en ? 'core tools' : 'các công cụ chính');
+    return {
+      summary: en
+        ? `Professional with 7 years of hands-on work using ${skills}, seeking the ${title || 'advertised'} position. Committed to accurate, on-time work and clear reporting for [company name].`
+        : `Ứng viên có 7 năm làm việc thực tế với ${skills}, mong muốn đảm nhận vị trí ${title || 'đang tuyển'}. Làm việc cẩn thận, đúng hạn và báo cáo rõ ràng, sẵn sàng đóng góp cho [tên công ty].`,
+    };
+  }
+  // /translate-cv: thêm tiền tố "(EN) " / "(VI) "; tên ngắn (Excel, MISA) giữ nguyên; cố ý đổi con số
+  // ở ô đầu tiên có số để thấy code giữ bản gốc của ô đó
+  if (prompt.includes('holds a JSON list of items from one CV')) {
+    let items: Array<{ id: string; text: string }> = [];
+    try {
+      items = JSON.parse(data) as Array<{ id: string; text: string }>;
+    } catch {
+      items = [];
+    }
+    let changedNumber = false;
+    return {
+      items: items.map(({ id, text }) => {
+        if (/^[A-Z][\w.+#-]*$/.test(text.trim())) return { id, text };
+        let translated = `${en ? '(EN)' : '(VI)'} ${text}`;
+        if (!changedNumber && /\d/.test(text)) {
+          changedNumber = true;
+          translated = translated.replace(/\d+/, (n) => String(Number(n) + 1));
+        }
+        return { id, text: translated };
+      }),
+    };
+  }
   // /improve-text
   const text = data;
   if (prompt.includes('Translate the text')) return { text: en ? `(EN) ${text}` : `(VI) ${text}` };
@@ -163,6 +205,81 @@ function mockJson(prompt: string): unknown {
   if (prompt.includes('reads professionally'))
     return { text: `${text} (đã viết lại theo văn phong chuyên nghiệp – giả lập)` };
   return { text };
+}
+
+const JOB_VOCABULARY = [
+  'React',
+  'TypeScript',
+  'Next.js',
+  'GraphQL',
+  'Git',
+  'Excel',
+  'MISA',
+  'Power BI',
+  'SQL',
+  'Word',
+  'Google Sheets',
+  'Báo cáo thuế',
+  'Báo cáo tài chính',
+  'Kế toán tổng hợp',
+  'Đối chiếu công nợ',
+  'Python',
+  'Tableau',
+  'Figma',
+  'Đàm phán',
+  'Giao tiếp',
+  'Data analysis',
+  'Financial reporting',
+  'Stakeholder management',
+];
+const PREFERRED_LINE = /ưu tiên|lợi thế|preferred|nice to have|a plus|bonus/i;
+const UNFAIR_LINE = /tuổi|giới tính|ngoại hình|chiều cao|\bage\b|gender|married/i;
+
+/** Yêu cầu giả lập của tin tuyển dụng (xem mockJson). */
+function mockJobRequirements(jobText: string) {
+  const lines = jobText
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const required: Array<{ name: string; aliases: string[] }> = [];
+  const preferred: Array<{ name: string; aliases: string[] }> = [];
+  const lower = (value: string) => value.toLowerCase();
+  for (const name of JOB_VOCABULARY) {
+    const line = lines.find((l) => lower(l).includes(lower(name)));
+    if (!line) continue;
+    const item = { name, aliases: name === 'Excel' ? ['Microsoft Excel'] : [] };
+    (PREFERRED_LINE.test(line) ? preferred : required).push(item);
+  }
+  const unfair = lines.find((l) => UNFAIR_LINE.test(l));
+  if (unfair) required.push({ name: unfair.replace(/^[-•*]\s*/, '').slice(0, 60), aliases: [] });
+  required.push({ name: 'Blockchain', aliases: [] });
+  const titleLine = lines.find((l) => /^(?:vị trí|chức danh|position|job title)\s*:/i.test(l));
+  const years = /(\d+)\s*(?:\+\s*)?(?:năm|years?)/i.exec(jobText);
+  const level = /thạc sĩ|master/i.test(jobText)
+    ? 'master'
+    : /đại học|bachelor|university/i.test(jobText)
+      ? 'bachelor'
+      : /cao đẳng|college/i.test(jobText)
+        ? 'college'
+        : 'none';
+  const fields = ['Kế toán', 'Tài chính', 'Kiểm toán', 'Accounting', 'Finance'].filter((f) =>
+    lines.some((l) => /chuyên ngành|major|degree in/i.test(l) && l.includes(f)),
+  );
+  const languages: Array<{ language: string; level: string }> = [];
+  if (/tiếng anh|english/i.test(jobText)) {
+    const cert = /(?:TOEIC|IELTS)\s*[\d.]+/i.exec(jobText)?.[0] ?? '';
+    languages.push({ language: /tiếng anh/i.test(jobText) ? 'Tiếng Anh' : 'English', level: cert });
+  }
+  return {
+    jobTitle: (titleLine?.split(':')[1] ?? lines[0] ?? '').trim().slice(0, 80),
+    requiredSkills: required,
+    preferredSkills: preferred,
+    minYearsOfExperience: years ? Number(years[1]) : 0,
+    educationLevel: level,
+    educationFields: fields,
+    languages,
+    excluded: [],
+  };
 }
 
 function mockSummary(prompt: string): string {

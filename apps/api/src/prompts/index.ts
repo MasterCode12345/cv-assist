@@ -10,16 +10,24 @@ import { z } from 'zod';
 import { sha256Hex, stableStringify } from '../lib/hash.js';
 import { draftPrompt } from './draft.prompt.js';
 import { improveTextPrompt } from './improve-text.prompt.js';
+import { matchRequirementsPrompt, matchSummaryPrompt } from './match.prompt.js';
 import { parsePrompt } from './parse.prompt.js';
 import { renderReviewCv, reviewPrompt } from './review.prompt.js';
 import { rewriteBulletsPrompt } from './rewrite-bullets.prompt.js';
 import { skillsPrompt } from './skills.prompt.js';
 import { summaryPrompt } from './summary.prompt.js';
+import { translateCvPrompt } from './translate-cv.prompt.js';
 import { PROMPT_VERSION } from './version.js';
 
 export { PROMPT_VERSION } from './version.js';
 export { draftPrompt } from './draft.prompt.js';
 export { improveTextPrompt } from './improve-text.prompt.js';
+export {
+  matchRequirementsPrompt,
+  matchSummaryPrompt,
+  type MatchRequirementsLlmOutput,
+  type MatchSummaryLlmOutput,
+} from './match.prompt.js';
 export { parsePrompt } from './parse.prompt.js';
 export {
   renderReviewCv,
@@ -30,6 +38,7 @@ export {
 export { rewriteBulletsPrompt } from './rewrite-bullets.prompt.js';
 export { skillsPrompt } from './skills.prompt.js';
 export { summaryPrompt } from './summary.prompt.js';
+export { translateCvPrompt, type TranslateCvLlmOutput } from './translate-cv.prompt.js';
 
 /** CV rút gọn mẫu có đủ các mục, để mã băm phủ cả phần trình bày CV của /summary. */
 const LOCK_CV = CvCompactSchema.parse({
@@ -167,6 +176,31 @@ export function renderPromptsForLock(): string {
       ),
     );
   }
+  // /match và /translate-cv (Phase 6): dữ liệu giả cố định
+  parts.push(stableStringify(matchRequirementsPrompt.build({ jobText: '{job}' })));
+  for (const language of LANGUAGES) {
+    const cv = { ...LOCK_REVIEW_CV, language };
+    parts.push(
+      stableStringify(
+        matchSummaryPrompt.build({
+          cvText: renderReviewCv(cv).text,
+          language,
+          jobTitle: '{title}',
+          matched: ['{matched}'],
+          missing: ['{missing}'],
+        }),
+      ),
+    );
+    parts.push(
+      stableStringify(
+        translateCvPrompt.build({
+          items: [{ id: 'basics.summary', text: '{text}' }],
+          to: language,
+          keep: ['{name}'],
+        }),
+      ),
+    );
+  }
   for (const schema of [
     skillsPrompt.schema,
     improveTextPrompt.schema,
@@ -174,6 +208,9 @@ export function renderPromptsForLock(): string {
     rewriteBulletsPrompt.schema,
     parsePrompt.schema,
     reviewPrompt.schema,
+    matchRequirementsPrompt.schema,
+    matchSummaryPrompt.schema,
+    translateCvPrompt.schema,
   ]) {
     parts.push(stableStringify(z.toJSONSchema(schema)));
   }

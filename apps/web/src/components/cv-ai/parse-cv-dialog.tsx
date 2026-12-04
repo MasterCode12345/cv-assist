@@ -55,6 +55,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useCvAi } from './ai-context';
 import { aiErrorMessage, type ParseProgress } from './client';
+import { ChoiceToggle, ReviewSection } from './review-section';
 
 /*
  * "Up CV có sẵn": chọn file → đồng ý xử lý dữ liệu → /parse → màn xem lại từng mục
@@ -622,36 +623,21 @@ function ChoiceGroup({
   canMerge: boolean;
 }) {
   return (
-    <div
-      role="radiogroup"
-      aria-label={`Cách dùng mục ${PARSE_SECTION_LABELS[section]}`}
-      className="inline-flex shrink-0 rounded-lg border bg-background p-0.5"
-    >
-      {PARSE_CHOICES.map((choice) => {
+    <ChoiceToggle
+      name={`parse-choice-${section}`}
+      label={`Cách dùng mục ${PARSE_SECTION_LABELS[section]}`}
+      value={value}
+      onChange={onChange}
+      options={PARSE_CHOICES.map((choice) => {
         const disabled = choice === 'merge' && !canMerge;
-        return (
-          <label
-            key={choice}
-            title={disabled ? 'CV hiện tại chưa có mục này: Gộp giống Ghi đè.' : undefined}
-            className={cn(
-              'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors select-none has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring/50',
-              disabled && 'cursor-not-allowed opacity-50',
-            )}
-          >
-            <input
-              type="radio"
-              className="sr-only"
-              name={`parse-choice-${section}`}
-              value={choice}
-              checked={value === choice}
-              disabled={disabled}
-              onChange={() => onChange(choice)}
-            />
-            {PARSE_CHOICE_LABELS[choice]}
-          </label>
-        );
+        return {
+          value: choice,
+          label: PARSE_CHOICE_LABELS[choice],
+          disabled,
+          ...(disabled ? { title: 'CV hiện tại chưa có mục này: Gộp giống Ghi đè.' } : {}),
+        };
       })}
-    </div>
+    />
   );
 }
 
@@ -680,51 +666,50 @@ function SectionCard({
 }) {
   const hasCurrent = parseSectionHasData(current, section);
   return (
-    <section
-      className={cn('rounded-lg border', choice === 'skip' && 'bg-muted/30')}
+    <ReviewSection
+      title={PARSE_SECTION_LABELS[section]}
+      dimmed={choice === 'skip'}
       data-parse-section={section}
       aria-label={PARSE_SECTION_LABELS[section]}
-    >
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
-        <h3 className="font-medium">{PARSE_SECTION_LABELS[section]}</h3>
+      bodyClassName="grid gap-3 sm:grid-cols-2"
+      actions={
         <ChoiceGroup section={section} value={choice} onChange={onChoice} canMerge={hasCurrent} />
-      </header>
-      <div className={cn('grid gap-3 p-3 sm:grid-cols-2', choice === 'skip' && 'opacity-60')}>
-        <div className="min-w-0 space-y-1">
-          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            Hiện tại
-          </p>
-          {hasCurrent ? (
-            <SectionContent section={section} cv={current} language={language} />
-          ) : (
-            <p className="text-sm text-muted-foreground italic">(trống)</p>
-          )}
-        </div>
-        <div className="min-w-0 space-y-1">
-          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            Từ file
-          </p>
-          <SectionContent
-            section={section}
-            cv={parsed}
-            language={language}
-            uncertain={uncertain}
-            accepted={accepted}
-            onAccept={onAccept}
-          />
-        </div>
+      }
+      footer={
+        warnings.length > 0 && (
+          <ul className="space-y-1 border-t px-3 py-2 text-xs text-amber-800">
+            {warnings.map((w, i) => (
+              <li key={`${w.code}-${w.field ?? i}`} className="flex gap-1.5">
+                <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
+                {w.message}
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    >
+      <div className="min-w-0 space-y-1">
+        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          Hiện tại
+        </p>
+        {hasCurrent ? (
+          <SectionContent section={section} cv={current} language={language} />
+        ) : (
+          <p className="text-sm text-muted-foreground italic">(trống)</p>
+        )}
       </div>
-      {warnings.length > 0 && (
-        <ul className="space-y-1 border-t px-3 py-2 text-xs text-amber-800">
-          {warnings.map((w, i) => (
-            <li key={`${w.code}-${w.field ?? i}`} className="flex gap-1.5">
-              <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
-              {w.message}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+      <div className="min-w-0 space-y-1">
+        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Từ file</p>
+        <SectionContent
+          section={section}
+          cv={parsed}
+          language={language}
+          uncertain={uncertain}
+          accepted={accepted}
+          onAccept={onAccept}
+        />
+      </div>
+    </ReviewSection>
   );
 }
 
