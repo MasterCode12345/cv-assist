@@ -13,6 +13,7 @@
     "test:integration": "vitest run test/integration",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:prune": "tsx src/scripts/prune-db.ts",
     "smoke:cv-ai": "tsx src/scripts/smoke-cv-ai.ts",
     "eval:cv-ai": "tsx src/scripts/eval-cv-ai.ts",
     "cv-ai:check": "tsx src/scripts/check-provider.ts",

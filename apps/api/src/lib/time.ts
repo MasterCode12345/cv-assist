@@ -19,3 +19,15 @@ export function nextVnMidnight(at: Date): Date {
   const [year, month, day] = vnDate(at).split('-').map(Number) as [number, number, number];
   return new Date(Date.UTC(year, month - 1, day + 1) - VN_OFFSET_MS);
 }
+
+/** Thời điểm 00:00 (giờ Việt Nam) của ngày `day` (YYYY-MM-DD). */
+export function vnDayStart(day: string): Date {
+  const [year, month, date] = day.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(year, month - 1, date) - VN_OFFSET_MS);
+}
+
+/** Cộng `days` ngày vào `day` (YYYY-MM-DD), trả YYYY-MM-DD. */
+export function addDays(day: string, days: number): string {
+  const [year, month, date] = day.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(year, month - 1, date + days)).toISOString().slice(0, 10);
+}

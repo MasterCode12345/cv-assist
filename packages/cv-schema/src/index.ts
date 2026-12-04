@@ -30,3 +30,4 @@ export * from './api/drafts.js';
 export * from './api/ai-writing.js';
 export * from './api/parse.js';
 export * from './api/review.js';
+export * from './api/admin.js';

@@ -14,6 +14,7 @@
 // thật, script dừng ngay sau request AI đầu tiên để không tốn thêm lượt.
 
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -118,6 +119,15 @@ const s = (method, params) => send(method, params, sessionId);
 await s('Page.enable');
 await s('Runtime.enable');
 await s('Network.enable');
+// Người dùng demo của E2E có id tiền tố e2e-: thống kê /admin/ai coi request của E2E là dữ liệu thử nghiệm
+await s('Network.setCookie', {
+  name: 'cv_demo_uid',
+  value: `e2e-${randomUUID()}`,
+  url: BASE,
+  path: '/',
+  httpOnly: true,
+  sameSite: 'Lax',
+});
 await s('Log.enable');
 await s('DOM.enable');
 await s('Accessibility.enable');
@@ -1202,6 +1212,161 @@ try {
     'CV mới: họ tên đã tick "Vẫn dùng" được điền, email chưa tick thì để trống',
   );
   await shot('16-mobile-created-from-photo');
+
+  step(
+    '12. /admin/ai: mật khẩu → thống kê (số liệu meta), loại dữ liệu thử nghiệm, lọc theo tính năng, 1280px và 390px',
+  );
+  const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD ?? '';
+  if (ADMIN_PASSWORD.length < 8 || !process.env.CV_ADMIN_KEY) {
+    throw new Error(
+      'Cần CV_ADMIN_KEY và ADMIN_PASSWORD (≥ 8 ký tự) trong .env để chạy bước /admin/ai.',
+    );
+  }
+  const ADMIN = `document.querySelector('[data-admin-stats]')`;
+  const tile = (id) => text(`document.querySelector('[data-admin-tile="${id}"] [data-value]')`);
+  await viewport(1280, 900);
+  await navigate(`${BASE}/admin/ai`);
+  await waitFor(`document.querySelector('[data-admin-login]')`, 'form mật khẩu');
+  check(
+    !(await evaluate(`Boolean(${ADMIN})`)) &&
+      (await evaluate(`document.querySelector('meta[name="robots"]')?.content ?? ''`)).includes(
+        'noindex',
+      ),
+    'chưa nhập mật khẩu: chỉ có form, không có số liệu; trang không cho máy tìm kiếm lập chỉ mục',
+  );
+  await type(`document.getElementById('admin-password')`, 'sai-mat-khau-123', 'Mật khẩu (sai)');
+  await click(visibleByText('button', 'Vào trang thống kê'), 'Vào trang thống kê');
+  await waitFor(`location.search.includes('loi=1')`, 'báo sai mật khẩu', 10000);
+  await waitFor(`document.readyState === 'complete'`, 'tải lại form');
+  check(
+    (await text(`document.querySelector('[role="alert"]')`)).includes('Mật khẩu không đúng') &&
+      !(await evaluate(`Boolean(${ADMIN})`)),
+    'sai mật khẩu → "Mật khẩu không đúng", không vào được',
+  );
+  await type(`document.getElementById('admin-password')`, ADMIN_PASSWORD, 'Mật khẩu');
+  await click(visibleByText('button', 'Vào trang thống kê'), 'Vào trang thống kê');
+  await waitFor(ADMIN, 'trang thống kê', 15000);
+  const INCLUDE_TEST = `document.querySelector('[data-admin-filters] [data-admin-include-test]')`;
+  const testData = () =>
+    evaluate(
+      `({ count: Number(document.querySelector('[data-admin-test-data]').dataset.adminTestData), range: document.querySelector('[data-admin-range]').textContent, checked: ${INCLUDE_TEST}.checked })`,
+    );
+  // Mặc định: không gồm dữ liệu thử nghiệm (request của E2E có id e2e-…, web đang chạy provider giả)
+  const requestsReal = Number((await tile('requests')).replace(/\D/g, ''));
+  const excluded = await testData();
+  check(
+    !excluded.checked && excluded.count > 0 && excluded.range.includes('đã loại'),
+    `đúng mật khẩu → mặc định không gồm dữ liệu thử nghiệm: ${requestsReal} request, "đã loại ${excluded.count} request thử nghiệm" (ô "Gồm cả dữ liệu thử nghiệm" chưa tick)`,
+  );
+  await click(INCLUDE_TEST, 'Gồm cả dữ liệu thử nghiệm');
+  await click(
+    visibleByText('[data-admin-filters] button', 'Xem', true),
+    'Xem (gồm dữ liệu thử nghiệm)',
+  );
+  await waitFor(
+    `location.search.includes('includeTest=true') && ${ADMIN}`,
+    'gồm dữ liệu thử nghiệm',
+    15000,
+  );
+  await waitFor(`document.readyState === 'complete'`, 'trang gồm dữ liệu thử nghiệm');
+  const requestsTotal = Number((await tile('requests')).replace(/\D/g, ''));
+  const included = await testData();
+  const featureRows = await evaluate(
+    `[...document.querySelectorAll('[data-admin-panel="features"] tbody tr')].map((r) => r.dataset.row)`,
+  );
+  check(
+    included.checked &&
+      included.range.includes('gồm cả') &&
+      requestsTotal === requestsReal + included.count &&
+      featureRows.includes('skills') &&
+      featureRows.includes('review'),
+    `tick "Gồm cả dữ liệu thử nghiệm" → ${requestsTotal} = ${requestsReal} + ${included.count} request; bảng theo tính năng có ${featureRows.join(', ')}`,
+  );
+  const chartColumns = await evaluate(
+    `document.querySelectorAll('[data-admin-chart] > li').length`,
+  );
+  check(chartColumns === 7, `biểu đồ request mỗi ngày: ${chartColumns} cột (7 ngày gần nhất)`);
+  const tiles = {
+    users: await tile('users'),
+    errorRate: await tile('error-rate'),
+    fallback: await tile('fallback-rate'),
+    latency: await tile('latency'),
+    cost: await tile('cost'),
+    cache: await tile('skills-cache'),
+    accept: await tile('accept-rate'),
+  };
+  check(
+    /^\d/.test(tiles.users) &&
+      /%$/.test(tiles.errorRate) &&
+      /%$/.test(tiles.fallback) &&
+      tiles.latency.includes('/') &&
+      tiles.cost.includes('US$') &&
+      /%$/.test(tiles.cache) &&
+      /%$/.test(tiles.accept),
+    `thẻ số liệu: người dùng ${tiles.users}, lỗi ${tiles.errorRate}, chuyển model ${tiles.fallback}, độ trễ ${tiles.latency}, chi phí ${tiles.cost}, cache /skills ${tiles.cache}, bấm "Dùng" ${tiles.accept}`,
+  );
+  const notes = await text(`document.querySelector('[data-admin-notes]')`);
+  check(
+    notes.includes('Chi phí là ước tính') &&
+      notes.includes('Giá có thể thay đổi') &&
+      notes.includes('Dữ liệu thử nghiệm'),
+    'ghi rõ chi phí là ước tính, giá có thể thay đổi; giải thích dữ liệu thử nghiệm',
+  );
+  const html = await evaluate('document.documentElement.outerHTML');
+  check(
+    !html.includes(process.env.CV_ADMIN_KEY) &&
+      !html.includes(ADMIN_PASSWORD) &&
+      !(await evaluate(`document.cookie.includes('cv_admin_session')`)),
+    'trang không chứa khóa quản trị hay mật khẩu; cookie phiên là httpOnly (JS không đọc được)',
+  );
+  await evaluate(
+    `document.querySelector('[data-admin-chart]').scrollIntoView({ block: 'center' })`,
+  );
+  const lastBox = await evaluate(
+    `(() => { const r = [...document.querySelectorAll('[data-admin-chart] > li')].at(-1).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.bottom - 4 }; })()`,
+  );
+  await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x: lastBox.x, y: lastBox.y });
+  await sleep(200);
+  const tooltip = await evaluate(
+    `[...document.querySelectorAll('[data-admin-chart] [role="tooltip"]')].find((t) => getComputedStyle(t).display !== 'none')?.textContent ?? ''`,
+  );
+  check(
+    tooltip.includes('request') && tooltip.includes('người dùng'),
+    `rê chuột vào cột hôm nay → "${tooltip.slice(0, 60)}…"`,
+  );
+  await shot('17-admin-stats');
+
+  await evaluate(
+    `document.querySelector('[data-admin-filters] select[name="feature"]').value = 'review'`,
+  );
+  await click(visibleByText('[data-admin-filters] button', 'Xem', true), 'Xem (lọc Góp ý CV)');
+  await waitFor(
+    `location.search.includes('feature=review') && ${ADMIN}`,
+    'lọc theo tính năng',
+    15000,
+  );
+  await waitFor(`document.readyState === 'complete'`, 'trang sau khi lọc');
+  const filtered = await evaluate(
+    `({ rows: [...document.querySelectorAll('[data-admin-panel="features"] tbody tr')].map((r) => r.dataset.row), range: document.querySelector('[data-admin-range]').textContent, select: document.querySelector('[data-admin-filters] select[name="feature"]').value, includeTest: ${INCLUDE_TEST}.checked })`,
+  );
+  check(
+    filtered.rows.join(',') === 'review' &&
+      filtered.range.includes('Góp ý CV') &&
+      filtered.select === 'review' &&
+      filtered.includeTest,
+    'lọc "Góp ý CV" → chỉ còn dòng review, bộ lọc giữ lựa chọn (cả ô dữ liệu thử nghiệm)',
+  );
+
+  await viewport(390, 844, true);
+  await sleep(400);
+  check(
+    (await evaluate('document.documentElement.scrollWidth')) <= 390,
+    `390px: trang không tràn ngang (scrollWidth ${await evaluate('document.documentElement.scrollWidth')})`,
+  );
+  await shot('18-admin-stats-mobile');
+  await click(visibleByText('button', 'Đăng xuất'), 'Đăng xuất');
+  await waitFor(`document.querySelector('[data-admin-login]')`, 'về form mật khẩu', 10000);
+  ok('Đăng xuất → về form mật khẩu');
 } catch (error) {
   failures++;
   console.log(`\n✘ DỪNG: ${error.message}`);

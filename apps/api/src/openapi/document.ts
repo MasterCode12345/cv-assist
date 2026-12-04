@@ -1,4 +1,6 @@
 import {
+  AdminStatsQuerySchema,
+  AdminStatsResponseSchema,
   AiDraftRequestSchema,
   AiDraftResponseSchema,
   AiStatusResponseSchema,
@@ -69,16 +71,37 @@ export function buildOpenApiDocument(): ReturnType<typeof createDocument> {
       title: 'cv-assist API',
       version: '0.1.0',
       description:
-        'Service AI cho trình tạo CV. Mọi request phải có header x-api-key; các route /api/* cần thêm x-user-id. Lỗi luôn có dạng { error: { code, message } } với message tiếng Việt. Chỉ test bằng CV giả khi chưa dùng API key trả phí.',
+        'Service AI cho trình tạo CV. Mọi request phải có header x-api-key (riêng /admin/* dùng x-admin-key); các route /api/* cần thêm x-user-id. Lỗi luôn có dạng { error: { code, message } } với message tiếng Việt. Chỉ test bằng CV giả khi chưa dùng API key trả phí.',
     },
     servers: [{ url: 'http://localhost:4000', description: 'Máy dev' }],
     security: [{ apiKey: [] }],
     components: {
       securitySchemes: {
         apiKey: { type: 'apiKey', in: 'header', name: HEADERS.apiKey },
+        adminKey: {
+          type: 'apiKey',
+          in: 'header',
+          name: HEADERS.adminKey,
+          description: 'CV_ADMIN_KEY, chỉ cho /admin/*; khác khóa dịch vụ.',
+        },
       },
     },
     paths: {
+      '/admin/cv-ai/stats': {
+        get: {
+          summary: 'Thống kê sử dụng (quản trị)',
+          description:
+            'Chỉ số liệu meta từ cv_ai_requests và cv_ai_feedback, ngày tính theo giờ Việt Nam. Không có nội dung CV hay id người dùng. Chi phí là ƯỚC TÍNH theo bảng giá trong config của api; giá có thể thay đổi. Chưa đặt CV_ADMIN_KEY thì trả 404.',
+          security: [{ adminKey: [] }],
+          requestParams: { query: AdminStatsQuerySchema },
+          responses: {
+            '200': { description: 'Số liệu.', content: json(AdminStatsResponseSchema) },
+            '400': error('VALIDATION_ERROR: ngày sai, từ ngày sau đến ngày, quá 366 ngày.'),
+            '401': error('UNAUTHORIZED: thiếu hoặc sai x-admin-key.'),
+            '404': error('NOT_FOUND: chưa bật trang quản trị (chưa đặt CV_ADMIN_KEY).'),
+          },
+        },
+      },
       '/health': {
         get: {
           summary: 'Kiểm tra service và database',

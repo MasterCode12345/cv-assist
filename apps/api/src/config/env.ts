@@ -62,8 +62,27 @@ export const EnvSchema = z
      * sản phẩm): giao diện upload hiện cảnh báo "không tải CV thật". Trả qua GET /status.
      */
     CV_AI_FREE_TIER: booleanString.default(false),
+    /**
+     * Khóa cho /admin/* (thống kê sử dụng), gửi qua header x-admin-key. Khác CV_AI_SERVICE_API_KEY.
+     * Không đặt thì /admin/* trả 404.
+     */
+    CV_ADMIN_KEY: z
+      .string()
+      .min(24, 'Phải dài ít nhất 24 ký tự (tạo nhanh: openssl rand -hex 32)')
+      .optional(),
+    /** Số ngày giữ cv_ai_requests và cv_ai_feedback (`npm run db:prune`). */
+    CV_AI_LOG_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+    /** Số ngày giữ bản nháp CV của bản demo (cv_drafts), tính từ lần sửa cuối. */
+    CV_DRAFT_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
   })
   .superRefine((env, ctx) => {
+    if (env.CV_ADMIN_KEY && env.CV_ADMIN_KEY === env.CV_AI_SERVICE_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CV_ADMIN_KEY'],
+        message: 'Phải khác CV_AI_SERVICE_API_KEY (khóa quản trị và khóa dịch vụ tách riêng).',
+      });
+    }
     if (env.CV_AI_PROVIDER === 'mock' && env.NODE_ENV === 'production') {
       ctx.addIssue({
         code: 'custom',

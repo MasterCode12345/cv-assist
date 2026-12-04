@@ -43,6 +43,8 @@ export interface AiTestContextOptions<S extends Stores> {
   aiEnabled?: boolean;
   stores?: S;
   now?: () => Date;
+  /** Ghi đè vài biến môi trường (ví dụ CV_AI_PROVIDER: 'mock'). */
+  env?: Partial<AppDeps['env']>;
 }
 
 /** App có AI dùng MockLanguageModelV4 (không gọi mạng), store tùy chọn, logger ghi vào mảng. */
@@ -53,7 +55,7 @@ export function createAiTestContext<S extends Stores = ReturnType<typeof createM
   const { logger, lines } = createMemoryLogger();
   const models = createMockModels(options.doGenerate, options.doStream);
   const app = createApp({
-    env: { ...TEST_ENV, CV_AI_DAILY_LIMIT_PER_USER: options.limit ?? 30 },
+    env: { ...TEST_ENV, CV_AI_DAILY_LIMIT_PER_USER: options.limit ?? 30, ...options.env },
     logger,
     checkDb: async () => true,
     stores,

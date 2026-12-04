@@ -16,4 +16,6 @@ export interface FeatureDeps {
   parseMaxPages: number;
   /** Đang dùng key miễn phí (CV_AI_FREE_TIER): giao diện cảnh báo không tải CV thật. */
   freeTier: boolean;
+  /** CV_AI_PROVIDER=mock: mọi request được đánh dấu là dữ liệu thử nghiệm (cột is_test). */
+  mockProvider: boolean;
 }

@@ -15,6 +15,13 @@
       "when": 1796269472052,
       "tag": "0001_request_fallback_from",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796348873801,
+      "tag": "0002_request_is_test",
+      "breakpoints": true
     }
   ]
 }

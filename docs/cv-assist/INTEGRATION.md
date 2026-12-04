@@ -1,7 +1,7 @@
 # cv-assist: hướng dẫn tích hợp cho vnejob
 
-> **Trạng thái:** cập nhật sau Phase 3 (Up CV có sẵn: `/parse`, màn xem lại, placeholder). Tài liệu được bổ sung sau mỗi phase và hoàn chỉnh ở Phase 5.
-> Thiết kế chi tiết nằm trong [PLAN.md](PLAN.md).
+> **Trạng thái:** bản hoàn chỉnh (Phase 5, 2026-12-04): luồng tích hợp, xác thực, mọi endpoint, bảng map dữ liệu, các hàm dùng lại, thống kê và thời gian giữ dữ liệu.
+> Việc cần làm trước khi chạy thật: [GO-LIVE.md](GO-LIVE.md). Cài đặt, biến môi trường, đổi model: [README](../../README.md). Thiết kế chi tiết: [PLAN.md](PLAN.md).
 > Tài liệu OpenAPI 3.1 nằm ở [openapi.json](openapi.json), sinh từ schema Zod; service đang chạy cũng phục vụ tại `GET /api/cv-ai/openapi.json`.
 
 ## 1. Quy định dữ liệu CV (bắt buộc)
@@ -23,14 +23,35 @@ Trình duyệt (vnejob) → backend vnejob → apps/api (cv-assist) → nhà cun
 - Chỉ backend được gọi cv-assist. Khóa dịch vụ không bao giờ xuất hiện ở frontend.
 - Bản demo `apps/web` làm đúng vai trò này qua route handler phía server của Next.js. Backend vnejob thay cho phần đó.
 
+### Bước trong luồng của vnejob ↔ endpoint cần gọi
+
+| Bước trên vnejob | Gọi gì | Ghi chú |
+|---|---|---|
+| Mở trang tạo CV / trình soạn | `GET /api/cv-ai/status` | AI có bật không (ẩn nút AI nếu tắt), số lượt còn hôm nay, `freeTier`. Không trừ lượt. |
+| "AI hỗ trợ tạo CV": chọn ngành, chuyên môn, số năm → Tiếp tục | `POST /api/cv-ai/draft` | Hiện bước gợi ý; người dùng chọn rồi áp bằng `applyDraftSelection(cv, selection)`; gửi `/feedback`. |
+| Tab Cá nhân: mục tiêu nghề nghiệp | `POST /api/cv-ai/summary` (stream) · menu "Cải thiện": `POST /api/cv-ai/improve-text` | Gửi `toCompactCv(cv)` cho `/summary`. Dùng / Bỏ / Hoàn tác → `/feedback`. |
+| Tab Kinh nghiệm, Dự án: gạch đầu dòng | `POST /api/cv-ai/rewrite-bullets` · "Cải thiện" ô mô tả: `/improve-text` | Kết quả có thể chứa placeholder `[X%]` cần người dùng tự điền. |
+| Tab Kỹ năng | `POST /api/cv-ai/skills` | Gửi kèm `existingSkills` để không gợi ý trùng. Có cache, trúng cache không trừ lượt. |
+| "Up CV có sẵn" | Trình duyệt: `checkParseFile` → backend: `POST /api/cv-ai/parse` (multipart, `consent=true`) | Màn xem lại; người dùng chọn → `applyParsedCv(...)` → `/feedback`. Không tự ghi vào CV. |
+| Kiểm tra CV (luôn hiện, cập nhật khi gõ) | **Không gọi API:** `reviewCv(cv)` trên trình duyệt | `ready: false` thì hiện `reviewFirstSteps(...)` thay cho điểm. |
+| "Nhận góp ý từ AI" | `POST /api/cv-ai/review` | "Tới ô này" / "Bỏ qua" → `/feedback`. |
+| Đổi ngôn ngữ CV (vi ↔ en) | Không gọi API: đổi `cv.language` | Dịch nội dung chỉ khi người dùng chọn "Cải thiện → Dịch" (`/improve-text`, `action: translate`). |
+| Xuất PDF | Không gọi API: `findPlaceholders(cv)` | Còn placeholder thì hỏi lại "CV còn N chỗ cần điền". Nhãn theo `SECTION_LABELS[cv.language]`. |
+| Lưu CV | Hệ lưu trữ của vnejob | **Không** dùng `/api/cv-drafts` (chỉ cho bản demo). |
+| Trang quản trị | `GET /admin/cv-ai/stats` (header `x-admin-key`) | Gọi từ backend quản trị của vnejob; xem mục "Thống kê cho quản trị". |
+| Vận hành | `GET /health` (giám sát) · `npm run db:prune` mỗi ngày | Xem mục 10. |
+
 ## 3. Xác thực
 
 | Header | Bắt buộc với | Ý nghĩa |
 |---|---|---|
 | `x-api-key` | mọi request, kể cả `/health` | Khóa dịch vụ (`CV_AI_SERVICE_API_KEY` của cv-assist). Sai hoặc thiếu thì trả `401`. |
-| `x-user-id` | mọi route `/api/*` | Id người dùng phía vnejob, dùng để tính hạn mức. Tối đa 128 ký tự, chỉ gồm `A–Z a–z 0–9 _ . : -`. Không gửi email hay SĐT vào đây. |
+| `x-user-id` | mọi route `/api/*` | Id người dùng phía vnejob, dùng để tính hạn mức. Tối đa 128 ký tự, chỉ gồm `A–Z a–z 0–9 _ . : -`. Không gửi email hay SĐT vào đây. Tiền tố `smoke-`, `eval-`, `e2e-` dành cho dữ liệu thử nghiệm (thống kê mặc định không tính): người dùng thật không dùng; tài khoản QA nên dùng `e2e-`. |
+| `x-admin-key` | chỉ `/admin/*` | Khóa quản trị (`CV_ADMIN_KEY`), **khác** khóa dịch vụ. `/admin/*` không nhận `x-api-key` và khóa quản trị không mở được `/api/*`. cv-assist chưa đặt `CV_ADMIN_KEY` thì `/admin/*` trả `404`. |
 
-Ai có khóa dịch vụ thì có thể gửi bất kỳ `x-user-id` nào, nên khóa phải được giữ như mật khẩu và nên xoay vòng định kỳ.
+- Ai có khóa dịch vụ thì có thể gửi bất kỳ `x-user-id` nào, nên khóa phải được giữ như mật khẩu và nên xoay vòng định kỳ. Nên dùng id nội bộ không đoán được (không dùng email, SĐT).
+- **Xoay vòng khóa:** cv-assist nhận một khóa dịch vụ tại một thời điểm, nên đổi `CV_AI_SERVICE_API_KEY` ở cv-assist và ở backend vnejob trong cùng một lần triển khai. Khóa quản trị đổi riêng, không ảnh hưởng người dùng.
+- Khóa nằm trong biến môi trường hoặc kho bí mật của hạ tầng; không commit, không in ra log. cv-assist không in giá trị khóa trong log hay thông báo lỗi.
 
 ## 4. Định dạng lỗi
 
@@ -54,7 +75,7 @@ Các lỗi phía vnejob nên xử lý riêng:
 | `FILE_TOO_LARGE` · `UNSUPPORTED_FILE` · `FILE_UNREADABLE` · `TOO_MANY_PAGES` | 413 · 415 · 422 · 422 | Chỉ ở `/parse`: hiện `message` (đã có cách khắc phục, ví dụ "File Word đời cũ (.doc) chưa được hỗ trợ. Hãy mở CV và lưu lại thành DOCX hoặc PDF…") và cho chọn file khác. Không trừ lượt. |
 | `AI_INTERRUPTED` | (sự kiện trong stream) | Chỉ có ở `/summary`, khi stream bị cắt giữa chừng. Bỏ phần chữ đã nhận, hiện `message` ("AI bị gián đoạn khi đang viết. Vui lòng bấm Thử lại.") và nút Thử lại. Không trừ lượt. |
 
-## 5. Endpoint hiện có (sau Phase 4)
+## 5. Endpoint
 
 | Endpoint | Dùng ở bước nào | Mô tả |
 |---|---|---|
@@ -70,6 +91,20 @@ Các lỗi phía vnejob nên xử lý riêng:
 | `POST /api/cv-ai/review` | Nút "Nhận góp ý từ AI" trong panel Kiểm tra CV | Vào: `{cv}` (cả CV; ảnh nên gửi rỗng, server cũng bỏ). Ra: `{requestId, score, ready, checks[], suggestions[{field, section, message, example}], model, fallbackFrom}`. **Điểm không cần gọi API:** dùng `reviewCv(cv)` trên trình duyệt (xem mục "Kiểm tra CV" bên dưới). Một lần gọi = một lượt; không còn góp ý dùng được thì 502 `AI_OUTPUT_INVALID` (không trừ lượt). |
 | `GET /api/cv-ai/openapi.json` | Tích hợp | Tài liệu OpenAPI. |
 | `/api/cv-drafts` (GET, POST) và `/api/cv-drafts/{id}` (GET, PUT, DELETE) | **Chỉ cho bản demo** | Lưu bản nháp; vnejob dùng hệ lưu trữ của mình. |
+| `GET /admin/cv-ai/stats` | Trang quản trị | Header `x-admin-key`. Query `from`, `to` (YYYY-MM-DD, giờ Việt Nam, mặc định 7 ngày gần nhất, tối đa 366 ngày), `feature`, `includeTest` (`true` để gồm dữ liệu thử nghiệm). Xem mục "Thống kê cho quản trị". |
+
+### Thống kê cho quản trị
+
+`GET /admin/cv-ai/stats?from=2026-12-01&to=2026-12-07&feature=skills` trả `AdminStatsResponse` (schema trong `@cv-assist/cv-schema`, `api/admin.ts`):
+
+- `totals` và `features[]` (theo từng tính năng): số request, số `x-user-id` khác nhau, thành công, trúng cache, lỗi, bị chặn vì hết lượt, số lần gọi model, số lần chuyển model dự phòng, `errorRate`, `fallbackRate`, độ trễ p50/p95 (request gọi model thành công), token vào/ra, `estimatedCostUsd`, `feedback` (`total`, `accepted`, `acceptRate`: tỉ lệ bấm "Dùng");
+- `daily[]`: mọi ngày trong khoảng (kể cả ngày 0 request) với số request, số người dùng khác nhau và số request theo tính năng;
+- `errors[]` theo `error_code`; `models[]` theo model (chi phí `null` nếu model chưa có giá); `skillsCache` (tỉ lệ trúng cache `/skills`);
+- `cost`: tổng chi phí **ước tính** theo bảng giá trong config của api (`config/model-prices.ts`), danh sách model chưa có giá, ngày đối chiếu bảng giá. Giá có thể thay đổi; số chính xác là hóa đơn của provider.
+
+Mặc định **không gồm dữ liệu thử nghiệm**: request khi cv-assist chạy provider `mock`, và request có `x-user-id` bắt đầu bằng `smoke-`, `eval-`, `e2e-` (cột `is_test`, ghi lúc insert). `includeTest=true` để gồm cả; `testData` trong response cho biết số request thử nghiệm trong khoảng đang xem.
+
+Chỉ có số liệu meta: không có nội dung CV, không trả id người dùng. Tỉ lệ là `null` khi chưa có dữ liệu (không chia cho 0). Bản demo có trang `/admin/ai` hiển thị số liệu này (mật khẩu `ADMIN_PASSWORD`, gọi api ở phía server); vnejob dùng hệ đăng nhập quản trị của mình.
 
 ### Kiểm tra CV: `reviewCv` và /review
 
@@ -244,13 +279,70 @@ Các component trong `apps/web/src/components/cv-ai/` chỉ phụ thuộc vào s
 
 `client.ts` có thêm `parse(file, {consent, onProgress, signal})`. Hàm này dùng `XMLHttpRequest` (vì `fetch` chưa báo được tiến độ tải lên), báo tiến độ dạng `{phase: 'upload' | 'processing', percent}` và trả lỗi `CvAiError` như các hàm khác. `ai-context.tsx` giữ thêm `freeTier` đọc từ `/status`.
 
-Hai component phụ cho placeholder nằm trong `apps/web/src/components/editor/` (gắn với form của bản demo, chép nếu vnejob muốn cùng hành vi):
+Ba file phụ cho placeholder và nhảy tới ô nằm trong `apps/web/src/components/editor/` (gắn với form của bản demo, chép nếu vnejob muốn cùng hành vi):
 
 - `placeholder-marks.tsx`: lớp phủ tô vàng `[…]` trong ô nhập;
 - `placeholder-check-dialog.tsx`: hộp thoại "CV còn N chỗ cần điền" trước khi xuất PDF;
 - `jump-to-field.ts`: nhảy tới ô theo đường dẫn trường (xem mục "Kiểm tra CV").
 
-## 8. Sẽ bổ sung
+## 8. Map dữ liệu giữa `CvSchema` và model CV của vnejob
 
-- Bảng "bước trong luồng của vnejob ↔ API cần gọi" (hoàn chỉnh ở Phase 5).
-- Bảng map dữ liệu giữa `CvSchema` và model CV của vnejob; cột phía vnejob để team vnejob điền (xem trước bản thiết kế schema ở PLAN.md §3).
+Schema đầy đủ: `packages/cv-schema/src/cv.ts` (Zod, kèm giới hạn độ dài trong `LIMITS`). Mọi trường chữ mặc định là chuỗi rỗng, danh sách mặc định là `[]`; `CvSchema.parse({})` cho ra CV trống hợp lệ. **Cột cuối để team vnejob điền** tên trường tương ứng phía mình (hoặc "không có", "ghép từ…").
+
+| Trường cv-assist | Kiểu / định dạng | Ghi chú | Trường phía vnejob |
+|---|---|---|---|
+| `schemaVersion` | `1` | Phiên bản schema; dữ liệu cũ đi qua `upgradeLegacyCv(raw)` | |
+| `language` | `vi` \| `en` | Ngôn ngữ của CV (nhãn mục, định dạng ngày, ngôn ngữ đầu ra của AI) | |
+| `template` | `modern` \| `professional` \| `creative` \| `ats` | Mẫu CV của bản demo; vnejob map sang mẫu của mình | |
+| `target.industry` · `target.specialization` | chuỗi | Định hướng chọn ở bước "AI hỗ trợ tạo CV"; dùng cho `/draft`, `/skills` | |
+| `target.yearsOfExperience` | số 0–50, bước 0,5, hoặc `null` | `0` = sinh viên / mới ra trường | |
+| `basics.name` · `basics.label` | chuỗi | Họ tên · chức danh mong muốn | |
+| `basics.dateOfBirth` | `YYYY-MM-DD` hoặc rỗng | Không dùng để chấm điểm, không gửi cho model (trừ `/parse` đọc từ file) | |
+| `basics.gender` | `male` \| `female` \| `other` \| `null` | Như trên | |
+| `basics.email` · `basics.phone` | chuỗi; SĐT lưu dạng `+84…` sau bóc tách | Hiển thị bằng `formatPhone` | |
+| `basics.location.address` · `.city` · `.countryCode` | chuỗi; `countryCode` mặc định `VN` | Ghép để hiển thị bằng `formatAddress` | |
+| `basics.image` | data URL (đã nén ở trình duyệt) hoặc rỗng | Không bao giờ gửi cho model | |
+| `basics.summary` | chuỗi | Mục tiêu nghề nghiệp | |
+| `basics.url` · `basics.profiles[]{network, url}` | chuỗi | Website, LinkedIn… | |
+| `work[]` | `{id, name (công ty), position, location, startDate, endDate, isCurrent, summary, highlights[], url}` | Ngày: `YYYY`, `YYYY-MM` hoặc `YYYY-MM-DD`; `highlights` là danh sách gạch đầu dòng | |
+| `education[]` | `{id, institution, area (chuyên ngành), studyType (bằng cấp), startDate, endDate, isCurrent, score (GPA, chữ), summary}` | | |
+| `skills[]` | `{id, name, category: professional \| tools \| soft \| other, level: basic \| intermediate \| advanced \| expert \| null}` | Nhãn nhóm: `SKILL_CATEGORY_LABELS` | |
+| `languages[]` | `{id, language, fluency: basic … native \| null, certificate}` | Tên hiển thị: `languageDisplayName`; chứng chỉ ngoại ngữ ghi ở đây, không ở `certificates` | |
+| `certificates[]` | `{id, name, issuer, date, url, credentialId}` | | |
+| `awards[]` | `{id, title, awarder, date, summary}` | | |
+| `projects[]` | `{id, name, role, entity, startDate, endDate, isCurrent, description, highlights[], keywords[], url}` | | |
+| `activities[]` | `{id, organization, position, startDate, endDate, isCurrent, summary, highlights[]}` | Hoạt động ngoại khóa, tình nguyện | |
+| `interests[]` | `{id, name}` | | |
+| `id` của mọi phần tử | chuỗi | Chỉ để giao diện phân biệt phần tử; tạo bằng `createListItem(section, values)` | |
+
+Đường dẫn trường (`issues[].field`, `suggestions[].field`, `uncertainFields[].field`) theo dạng `basics.summary`, `work.0.highlights.2`: chỉ số là vị trí trong mảng của CV đã gửi.
+
+## 9. Hàm dùng lại trong `@cv-assist/cv-schema`
+
+Hàm thuần (không gọi mạng, chạy được trên trình duyệt và server), đều có test. vnejob dùng package trực tiếp (npm workspace / publish nội bộ) hoặc chép `packages/cv-schema/src`.
+
+| Nhóm | Hàm / hằng | Dùng khi |
+|---|---|---|
+| Schema | `CvSchema`, `createEmptyCv`, `createListItem`, `upgradeLegacyCv`, `LIMITS` | Kiểm tra, tạo CV trống, thêm phần tử, nâng cấp dữ liệu cũ |
+| Kiểm tra CV | `reviewCv`, `reviewFirstSteps`, `reviewGain`, `REVIEW_WEIGHTS`, `REVIEW_THRESHOLDS`, `estimatePages` | Panel Kiểm tra CV (mục 5) |
+| Bước gợi ý `/draft` | `applyDraftSelection`, `addLanguageCertificate`, `languageOfCertificate` | Áp lựa chọn của người dùng vào CV |
+| Bóc tách `/parse` | `checkParseFile`, `PARSE_ACCEPT`, `defaultParseChoices`, `applyParsedCv`, `fieldPathToParseSection`, `PARSE_SECTION_LABELS` | Kiểm file trước khi gửi, màn xem lại, áp kết quả |
+| Placeholder | `findPlaceholders`, `splitPlaceholders`, `hasPlaceholder`, `PLACEHOLDER_PATTERN` | Tô vàng `[…]`, hỏi lại trước khi xuất PDF |
+| Đường dẫn trường | `fieldPathToSection`, `describeFieldPath`, `getAtPath`, `forEachTextField` | Nhảy tới ô, tên dễ hiểu của một ô |
+| Hiển thị theo ngôn ngữ CV | `SECTION_LABELS`, `CV_LABELS`, `FLUENCY_LABELS`, `SKILL_CATEGORY_LABELS`, `EDITOR_TABS`, `formatDateRange`, `formatPartialDate`, `formatPhone`, `formatAddress`, `languageDisplayName`, `COMMON_LANGUAGES`, `findCommonLanguage` | Bản xem trước, PDF, gợi ý ô Ngoại ngữ |
+| Gửi cho AI | `toCompactCv`, `CvCompactSchema` | Dữ liệu cho `/summary` (đã bỏ thông tin cá nhân) |
+| Lỗi | `ERROR_CODES`, `ERROR_HTTP_STATUS`, `ERROR_MESSAGES_VI`, `rateLimitMessageVi`, `ErrorResponseSchema` | Hiện lỗi tiếng Việt |
+| Schema request/response | `*RequestSchema`, `*ResponseSchema`, `SummaryStreamEventSchema`, `AdminStatsResponseSchema`, `HEADERS` | Kiểm tra dữ liệu ở backend vnejob, sinh kiểu TypeScript |
+
+## 10. Thời gian giữ dữ liệu
+
+- `cv_ai_requests`, `cv_ai_feedback`: giữ `CV_AI_LOG_RETENTION_DAYS` ngày (mặc định 90). Bộ đếm lượt theo ngày giữ cùng hạn.
+- `cv_drafts` (chỉ bản demo, có nội dung CV): giữ `CV_DRAFT_RETENTION_DAYS` ngày (mặc định 30) tính từ lần sửa cuối.
+- `cv_ai_cache`: xóa khi hết hạn `CV_AI_CACHE_TTL_DAYS`.
+- Chạy `npm run db:prune` mỗi ngày (cron, Kubernetes CronJob…); cách lên lịch ở README, mục "Giữ và xóa dữ liệu".
+- File CV tải lên không bao giờ được lưu (mục 1). CV lưu ở vnejob theo chính sách của vnejob.
+
+## 11. Ngoài phạm vi hiện tại
+
+- So CV với mô tả công việc (`/jd-match`): Phase 6, chưa làm.
+- Câu xin đồng ý trước khi tải CV và chính sách quyền riêng tư: **bộ phận pháp lý của vnejob phải duyệt** (bản demo dùng câu tạm). Xem [GO-LIVE.md](GO-LIVE.md).

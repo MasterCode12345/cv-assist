@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { HEADERS } from '@cv-assist/cv-schema';
+import { HEADERS, isTestUserId } from '@cv-assist/cv-schema';
 import type { RequestHandler, Response } from 'express';
 import type { AiGateway, TokenUsage } from '../ai/gateway.js';
 import type { ModelTier } from '../ai/providers.js';
@@ -38,7 +38,8 @@ export interface AiOutcome {
   fallbackFrom?: string | null;
 }
 
-type RecordDeps = Pick<FeatureDeps, 'stores' | 'logger'>;
+type RecordDeps = Pick<FeatureDeps, 'stores' | 'logger'> &
+  Partial<Pick<FeatureDeps, 'mockProvider'>>;
 
 export function beginAiRequest(feature: AiFeature, deps: RecordDeps): RequestHandler {
   return (_req, res, next) => {
@@ -82,9 +83,10 @@ export async function recordAiRequest(
   state.recorded = true;
 
   const latencyMs = Math.round(performance.now() - state.startedAt);
+  const userId: string = res.locals.userId ?? 'unknown';
   const row = {
     id: state.requestId,
-    userId: res.locals.userId ?? 'unknown',
+    userId,
     feature: state.feature,
     provider: state.provider,
     model: outcome.model ?? state.model,
@@ -95,6 +97,7 @@ export async function recordAiRequest(
     latencyMs,
     status: outcome.status,
     errorCode: outcome.errorCode ?? null,
+    isTest: Boolean(deps.mockProvider) || state.provider === 'mock' || isTestUserId(userId),
   };
   deps.logger.info('cv_ai_request', {
     requestId: row.id,
@@ -108,6 +111,7 @@ export async function recordAiRequest(
     latencyMs,
     status: row.status,
     errorCode: row.errorCode,
+    ...(row.isTest ? { isTest: true } : {}),
     ...(outcome.attempts !== undefined ? { attempts: outcome.attempts } : {}),
     ...(outcome.providerStatus !== undefined ? { providerStatus: outcome.providerStatus } : {}),
     ...(outcome.errorName !== undefined ? { errorName: outcome.errorName } : {}),

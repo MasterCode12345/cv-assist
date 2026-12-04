@@ -1,4 +1,4 @@
-import type { Cv, DraftInput } from '@cv-assist/cv-schema';
+import type { AiFeature, Cv, DraftInput } from '@cv-assist/cv-schema';
 import type { AiRequestStatus } from '../db/schema.js';
 
 /*
@@ -6,16 +6,8 @@ import type { AiRequestStatus } from '../db/schema.js';
  * unit test dùng bản trong bộ nhớ (test/helpers/memory-stores.ts).
  */
 
-export const AI_FEATURES = [
-  'skills',
-  'improve-text',
-  'draft',
-  'summary',
-  'rewrite-bullets',
-  'parse',
-  'review',
-] as const;
-export type AiFeature = (typeof AI_FEATURES)[number];
+/** Danh sách tính năng AI nằm trong @cv-assist/cv-schema (dùng chung với trang thống kê). */
+export { AI_FEATURES, type AiFeature } from '@cv-assist/cv-schema';
 
 /** Một dòng cv_ai_requests. Chỉ có thông tin meta, không có nội dung CV. */
 export interface AiRequestRow {
@@ -33,6 +25,8 @@ export interface AiRequestRow {
   latencyMs: number | null;
   status: AiRequestStatus;
   errorCode: string | null;
+  /** Dữ liệu thử nghiệm (provider mock; x-user-id smoke-/eval-/e2e-), không tính vào thống kê. */
+  isTest: boolean;
 }
 
 export interface RequestLogStore {

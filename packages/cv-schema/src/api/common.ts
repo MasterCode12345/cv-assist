@@ -2,8 +2,10 @@ import { z } from 'zod';
 
 /** Header dùng giữa bên gọi (BFF / backend vnejob) và apps/api. */
 export const HEADERS = {
-  /** Khóa dịch vụ, bắt buộc với mọi request. */
+  /** Khóa dịch vụ, bắt buộc với mọi request (trừ /admin/*). */
   apiKey: 'x-api-key',
+  /** Khóa quản trị (CV_ADMIN_KEY), chỉ cho /admin/*; khác khóa dịch vụ. */
+  adminKey: 'x-admin-key',
   /** Id người dùng phía bên gọi, bắt buộc với /api/*; dùng để tính hạn mức. */
   userId: 'x-user-id',
   /** Id của request AI, dùng cho /feedback. */

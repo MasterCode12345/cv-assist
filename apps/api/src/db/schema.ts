@@ -42,6 +42,11 @@ export const cvAiRequests = pgTable(
     latencyMs: integer('latency_ms'),
     status: text('status').$type<AiRequestStatus>().notNull(),
     errorCode: text('error_code'),
+    /**
+     * Dữ liệu thử nghiệm (provider mock; x-user-id smoke-/eval-/e2e-): mặc định không tính vào
+     * thống kê. Ghi lúc insert vì request hết lượt hay lỗi validate chưa có provider/model.
+     */
+    isTest: boolean('is_test').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [

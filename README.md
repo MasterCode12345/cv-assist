@@ -7,7 +7,23 @@ Repo gồm:
 - `apps/web`: bản demo Next.js mô phỏng trình soạn CV. Các component AI được viết tách riêng để chép sang dự án khác.
 - `packages/cv-schema`: schema Zod dùng chung cho CV và cho input/output của mọi endpoint.
 
-Tài liệu: [SPEC](docs/cv-assist/SPEC.md) · [PLAN](docs/cv-assist/PLAN.md) · [INTEGRATION](docs/cv-assist/INTEGRATION.md)
+Tài liệu: [SPEC](docs/cv-assist/SPEC.md) · [PLAN](docs/cv-assist/PLAN.md) · [INTEGRATION](docs/cv-assist/INTEGRATION.md) · [GO-LIVE](docs/cv-assist/GO-LIVE.md) · [OpenAPI](docs/cv-assist/openapi.json)
+
+**Module làm được gì** (chi tiết từng endpoint ở [INTEGRATION.md](docs/cv-assist/INTEGRATION.md) §5):
+
+| Việc                                                             | Endpoint / hàm                                                       |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Gợi ý kỹ năng theo chuyên môn (có cache)                         | `POST /api/cv-ai/skills`                                             |
+| Sửa lỗi, viết chuyên nghiệp hơn, rút gọn, dịch một đoạn          | `POST /api/cv-ai/improve-text`                                       |
+| Gợi ý chức danh, mục tiêu, kỹ năng, chứng chỉ khi bắt đầu tạo CV | `POST /api/cv-ai/draft`                                              |
+| Viết mục tiêu nghề nghiệp (stream)                               | `POST /api/cv-ai/summary`                                            |
+| Chuyển mô tả công việc thành gạch đầu dòng                       | `POST /api/cv-ai/rewrite-bullets`                                    |
+| Bóc tách CV có sẵn (PDF, DOCX, TXT, ảnh)                         | `POST /api/cv-ai/parse`                                              |
+| Chấm điểm CV bằng code (không tốn lượt) và góp ý của AI          | `reviewCv()` trong `@cv-assist/cv-schema` · `POST /api/cv-ai/review` |
+| Ghi nhận người dùng bấm Dùng / Bỏ qua                            | `POST /api/cv-ai/feedback`                                           |
+| Thống kê sử dụng cho quản trị                                    | `GET /admin/cv-ai/stats` · trang `/admin/ai` của bản demo            |
+
+Mọi kết quả của model đều được code kiểm lại (số liệu bịa thành placeholder `[X%]`, bằng cấp tự thêm bị bỏ, đầu ra sai schema thì báo lỗi); hạn mức 30 lượt/người/ngày; log chỉ có thông tin meta.
 
 > ## ⚠️ Quy định dữ liệu CV
 >
@@ -39,6 +55,42 @@ npm run dev        # build schema, rồi chạy song song: schema (watch), api, 
 - Chưa có key thì đặt `CV_AI_ENABLED=false`: api vẫn chạy, các endpoint AI trả 503 `AI_DISABLED`.
 - Key và các giá trị bí mật không bao giờ được in ra log hay thông báo lỗi.
 
+## Biến môi trường
+
+Đặt trong `.env` ở gốc repo (mẫu và giải thích: [.env.example](.env.example)). api kiểm tra env khi khởi động: thiếu hoặc sai thì dừng với thông báo tiếng Việt, **không in giá trị**.
+
+| Biến                                                                    | Mặc định                 | Dùng ở     | Ý nghĩa                                                                                                                  |
+| ----------------------------------------------------------------------- | ------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL` / `DATABASE_URL_TEST`                                    | (bắt buộc)               | api / test | Postgres chính / Postgres cho test tích hợp                                                                              |
+| `CV_AI_SERVICE_API_KEY`                                                 | (bắt buộc, ≥ 24 ký tự)   | api, web   | Khóa dịch vụ: header `x-api-key` của mọi request vào api                                                                 |
+| `CV_AI_ENABLED`                                                         | `false`                  | api        | **Công tắc tắt nhanh** module AI: `false` thì mọi endpoint AI trả 503 `AI_DISABLED`, giao diện ẩn nút AI                 |
+| `CV_AI_PROVIDER`                                                        | `google`                 | api        | `google` · `openai` · `anthropic` · `mock` (model giả, cấm khi `NODE_ENV=production`)                                    |
+| `CV_AI_MODEL` / `CV_AI_MODEL_FAST`                                      | (bắt buộc khi bật AI)    | api        | Model "main" (viết nội dung, bóc tách, góp ý) / model "fast" (kỹ năng, sửa lỗi; cũng là model dự phòng khi main quá tải) |
+| `GOOGLE_GENERATIVE_AI_API_KEY` · `OPENAI_API_KEY` · `ANTHROPIC_API_KEY` |                          | api        | Key của provider đang chọn (chỉ cần một)                                                                                 |
+| `CV_AI_DAILY_LIMIT_PER_USER`                                            | `30`                     | api        | Số lượt AI mỗi `x-user-id` mỗi ngày (giờ Việt Nam)                                                                       |
+| `CV_AI_CACHE_TTL_DAYS`                                                  | `30`                     | api        | Số ngày giữ cache `/skills`                                                                                              |
+| `CV_AI_PARSE_MAX_PAGES`                                                 | `5`                      | api        | Số trang PDF tối đa khi bóc tách                                                                                         |
+| `CV_AI_FREE_TIER`                                                       | `false`                  | api → web  | `true`: giao diện tải CV cảnh báo "key miễn phí, không tải CV thật"                                                      |
+| `CV_AI_LOG_RETENTION_DAYS`                                              | `90`                     | `db:prune` | Số ngày giữ `cv_ai_requests`, `cv_ai_feedback` (và bộ đếm lượt)                                                          |
+| `CV_DRAFT_RETENTION_DAYS`                                               | `30`                     | `db:prune` | Số ngày giữ bản nháp của bản demo, tính từ lần sửa cuối                                                                  |
+| `CV_ADMIN_KEY`                                                          | (trống = tắt)            | api, web   | Khóa quản trị cho `/admin/*` (header `x-admin-key`), ≥ 24 ký tự, **phải khác** khóa dịch vụ                              |
+| `ADMIN_PASSWORD`                                                        | (trống = tắt)            | web        | Mật khẩu trang `/admin/ai` của bản demo (≥ 8 ký tự)                                                                      |
+| `API_PORT` · `WEB_PORT` · `POSTGRES_PORT`                               | `4000` · `3001` · `5433` |            | Cổng                                                                                                                     |
+| `CV_AI_API_URL`                                                         | `http://localhost:4000`  | web        | Địa chỉ api mà phía server của web gọi tới                                                                               |
+
+## Đổi model hoặc provider
+
+Model chỉ khai báo qua env, không nằm trong code:
+
+1. Sửa `CV_AI_PROVIDER`, `CV_AI_MODEL`, `CV_AI_MODEL_FAST` và key tương ứng trong `.env`. Tra tên model hiện hành trong docs của provider.
+2. `npm run cv-ai:check`: mỗi model gọi 1 request rất nhỏ (key và tên model dùng được không).
+3. `npm run cv-ai:probe -- --models=<a>,<b>`: so thời gian trả lời và tỉ lệ lỗi của vài model (mỗi model 1 lượt). Model main quá chậm hoặc hay 503 thì hệ thống vẫn tự chuyển sang model fast, nhưng chất lượng sẽ là của model fast.
+4. `npm run smoke:cv-ai` (9 bước, đọc kết quả tiếng Việt) và `npm run eval:cv-ai` (độ chính xác bóc tách) **chỉ với dữ liệu giả**.
+5. Thêm giá của model mới vào `apps/api/src/config/model-prices.ts` (ghi nguồn và ngày đối chiếu) để trang thống kê ước tính chi phí; chưa thêm thì trang ghi "chưa có giá".
+6. Nếu model mới chậm hơn nhiều: chỉnh thời gian chờ theo tác vụ ở `apps/api/src/ai/timeouts.ts`.
+
+Đổi model không cần sửa prompt hay tăng `PROMPT_VERSION`. Sửa chữ của prompt thì phải tăng `PROMPT_VERSION`, ghi `CHANGELOG.md` và chạy `npm run prompts:lock` (test sẽ báo nếu quên).
+
 ### Smoke test với model thật
 
 ```bash
@@ -64,6 +116,7 @@ npm run eval:cv-ai -- --only=vi-2cot-marketing,en-sales   # chỉ chạy lại v
 
 - Gửi từng file qua đúng endpoint `/api/cv-ai/parse` (model thật theo `.env`), so với đáp án `<tên>.expected.json`, rồi in độ chính xác theo từng trường, số token và thời gian xử lý.
 - **Chỉ dùng CV giả trong `fixtures/cv-samples/`.** Cần key, `npm run db:up` và `npm run db:migrate` như smoke test.
+- Bước go-live (key trả phí, CV thật đã ẩn danh và có đồng ý): `npm run eval:cv-ai -- --dir=/duong/dan/ngoai/repo`. Thư mục phải nằm ngoài repo; xem [GO-LIVE.md](docs/cv-assist/GO-LIVE.md) mục 4.
 - Cách chấm ghi ở đầu `apps/api/src/scripts/eval-cv-ai.ts`. Cách thêm hoặc sinh lại fixture: [fixtures/cv-samples/README.md](fixtures/cv-samples/README.md).
 
 ### Key miễn phí: `CV_AI_FREE_TIER`
@@ -99,7 +152,8 @@ npm run e2e
   - Kiểm tra CV (1280px): điểm trên thanh công cụ và trong panel, thẻ nhiều chỗ chỉ hiện 2 chỗ kèm "Xem thêm N chỗ", bấm việc cần sửa → tới đúng ô, gõ email → điểm tăng ngay; "Nhận góp ý từ AI" → 3 góp ý, số bịa thành `[X%]`, "Tới ô này" chọn sẵn đúng dòng, nhắc khi CV đã đổi;
   - đổi ngôn ngữ CV sang English → tiêu đề bản xem trước tiếng Anh, ngoại ngữ hiện "English – Intermediate", mục "đúng ngôn ngữ CV" không đạt → Hoàn tác;
   - bản in mẫu 2 cột: khối nền cột bên lặp ở mọi trang;
-  - bố cục ở 1000px và 390px (có panel Kiểm tra CV trong tab Xem trước); ở 390px còn tải ảnh chụp CV từ `/tao-cv` để tạo bản nháp mới.
+  - bố cục ở 1000px và 390px (có panel Kiểm tra CV trong tab Xem trước); ở 390px còn tải ảnh chụp CV từ `/tao-cv` để tạo bản nháp mới;
+  - `/admin/ai`: sai mật khẩu bị chặn; đúng mật khẩu thấy số liệu, biểu đồ, tooltip; lọc theo tính năng; trang không chứa khóa hay mật khẩu; 390px không tràn; đăng xuất. Cần `CV_ADMIN_KEY` và `ADMIN_PASSWORD` trong `.env`.
 - In ✔/✘ từng bước; ảnh chụp lưu ở `e2e/output/` (không commit). Thoát với mã 1 nếu có bước không đạt, có lỗi console, hoặc có **cảnh báo** console (Chrome chạy với lớp trợ năng để bắt được cảnh báo kiểu "Blocked aria-hidden…").
 - Bước kiểm cảnh báo key miễn phí chỉ chạy khi dev server bật `CV_AI_FREE_TIER=true`.
 - Cần Chrome hoặc Chromium. Biến tùy chọn: `CHROME_PATH`, `E2E_BASE_URL` (mặc định `http://localhost:$WEB_PORT`), `E2E_OUTPUT`.
@@ -128,6 +182,48 @@ curl -H "x-api-key: $KEY" -H "x-user-id: demo-user" http://localhost:4000/api/cv
 
 Nếu `npm run db:up` báo `address already in use`, nghĩa là máy đã có PostgreSQL khác chiếm cổng đó; chọn cổng khác, ví dụ 5434.
 
+## Trang thống kê `/admin/ai`
+
+1. Đặt trong `.env`: `CV_ADMIN_KEY=<openssl rand -hex 32>` (khác `CV_AI_SERVICE_API_KEY`) và `ADMIN_PASSWORD=<ít nhất 8 ký tự>`, rồi khởi động lại `npm run dev`.
+2. Mở http://localhost:3001/admin/ai, nhập mật khẩu (phiên giữ 8 giờ, cookie httpOnly). Sai mật khẩu thì báo lỗi sau khoảng 1 giây.
+3. Bộ lọc: từ ngày, đến ngày (mặc định 7 ngày gần nhất, tối đa 366 ngày, theo giờ Việt Nam), tính năng, và ô "Gồm cả dữ liệu thử nghiệm" (mặc định tắt).
+
+**Dữ liệu thử nghiệm** (mặc định không tính vào mọi số liệu, kể cả tỉ lệ bấm "Dùng"): request khi api chạy provider `mock`, và request có `x-user-id` bắt đầu bằng `smoke-` (smoke test), `eval-` (eval) hoặc `e2e-` (kịch bản E2E đặt cookie người dùng demo `e2e-…`). Cột `is_test` của `cv_ai_requests` được ghi lúc insert, nên nhận ra cả request hết lượt hay lỗi validate. Migration `0002` đánh dấu lại dữ liệu cũ theo provider, model và tiền tố id. Dòng trạng thái dưới bộ lọc ghi số request thử nghiệm đã loại.
+
+Trang hiện: request mỗi ngày theo tính năng, số `x-user-id` khác nhau mỗi ngày, tỉ lệ lỗi theo `error_code`, tỉ lệ chuyển model dự phòng, số lần bị chặn vì hết lượt, độ trễ p50/p95, tổng token vào/ra, **chi phí ước tính** (theo bảng giá trong `apps/api/src/config/model-prices.ts`; giá có thể thay đổi, số chính xác xem hóa đơn của provider), tỉ lệ trúng cache `/skills`, tỉ lệ bấm "Dùng" theo tính năng. Chỉ có số liệu meta: không có nội dung CV, không hiện id người dùng.
+
+- Số liệu do api tính (`GET /admin/cv-ai/stats`, header `x-admin-key`); trang web gọi từ **phía server**, khóa không xuống trình duyệt. Định nghĩa từng chỉ số ở đầu `apps/api/src/services/stats.ts`.
+- Chưa đặt `CV_ADMIN_KEY` thì `/admin/*` của api trả 404 và trang ghi "chưa bật".
+- vnejob: dùng trang quản trị và đăng nhập của họ, chỉ cần gọi endpoint với `CV_ADMIN_KEY` (xem INTEGRATION.md §3).
+
+```bash
+ADMIN=$(grep '^CV_ADMIN_KEY=' .env | cut -d= -f2)
+curl -H "x-admin-key: $ADMIN" "http://localhost:4000/admin/cv-ai/stats?from=2026-12-01&to=2026-12-07&feature=skills"
+curl -H "x-admin-key: $ADMIN" "http://localhost:4000/admin/cv-ai/stats?includeTest=true"   # gồm cả dữ liệu thử nghiệm
+```
+
+## Giữ và xóa dữ liệu
+
+`npm run db:prune` xóa dữ liệu quá hạn giữ, in số dòng đã xóa (không in nội dung). Chạy thử trước: `npm run db:prune -- --dry-run`.
+
+| Bảng                                                    | Xóa khi                                                  | Biến                       |
+| ------------------------------------------------------- | -------------------------------------------------------- | -------------------------- |
+| `cv_ai_requests`, `cv_ai_feedback`                      | cũ hơn 90 ngày (feedback của request bị xóa cũng bị xóa) | `CV_AI_LOG_RETENTION_DAYS` |
+| `cv_ai_usage_daily` (bộ đếm lượt theo ngày)             | cùng hạn với log                                         | `CV_AI_LOG_RETENTION_DAYS` |
+| `cv_drafts` (bản nháp của bản demo, **có nội dung CV**) | không sửa trong 30 ngày                                  | `CV_DRAFT_RETENTION_DAYS`  |
+| `cv_ai_cache`                                           | đã hết hạn cache (không còn dùng được)                   | `CV_AI_CACHE_TTL_DAYS`     |
+
+**Lên lịch chạy mỗi ngày** (chọn một cách):
+
+- cron trên máy chủ (03:15 mỗi đêm, giờ của máy chủ):
+  ```cron
+  15 3 * * * cd /srv/cv-assist && npm run db:prune >> /var/log/cv-assist-prune.log 2>&1
+  ```
+  Ở môi trường chỉ có bản build (không có `tsx`): `cd /srv/cv-assist/apps/api && node dist/scripts/prune-db.js`. Script tự đọc `.env` ở gốc repo, hoặc lấy biến môi trường có sẵn.
+- Kubernetes `CronJob` / systemd timer / tác vụ định kỳ của nền tảng triển khai: chạy cùng lệnh trên với cùng biến môi trường như api.
+
+Script chạy trong một transaction; lỗi thì không xóa gì và thoát với mã 1 (chỉ in tên lỗi). Chạy nhiều lần trong ngày cũng không sao. vnejob lưu CV ở hệ của họ nên tự đặt thời gian giữ cho dữ liệu CV; bảng `cv_drafts` chỉ phục vụ bản demo.
+
 ## Lệnh thường dùng
 
 | Lệnh                                    | Việc làm                                                                          |
@@ -135,6 +231,7 @@ Nếu `npm run db:up` báo `address already in use`, nghĩa là máy đã có Po
 | `npm run dev`                           | Chạy schema (watch), api (`tsx watch`) và web (`next dev`) cùng lúc               |
 | `npm run db:up` / `db:down`             | Bật / tắt Postgres                                                                |
 | `npm run db:generate` / `db:migrate`    | Sinh / chạy migration bằng drizzle-kit                                            |
+| `npm run db:prune` (`-- --dry-run`)     | Xóa log, feedback, bản nháp demo và cache quá hạn giữ                             |
 | `npm run cv-ai:check` · `smoke:cv-ai`   | Gọi model thật (cần key; chỉ dữ liệu giả)                                         |
 | `npm run openapi:generate`              | Ghi lại `docs/cv-assist/openapi.json` sau khi đổi schema hoặc endpoint            |
 | `npm run prompts:lock`                  | Cập nhật `prompts.lock.json` sau khi đổi prompt và tăng `PROMPT_VERSION`          |
@@ -153,10 +250,13 @@ Nếu `npm run db:up` báo `address already in use`, nghĩa là máy đã có Po
 apps/api/            Express 5: src/{app,server,container}.ts, config/, middleware/, db/ (Drizzle), lib/
   src/ai/                   gọi model (gateway, retry, mức suy nghĩ, provider)
   src/prompts/              prompt + PROMPT_VERSION + CHANGELOG
-  src/features/             endpoint /api/cv-ai/* và /api/cv-drafts
+  src/features/             endpoint /api/cv-ai/*, /api/cv-drafts và /admin/cv-ai/stats
+  src/services/             lưu trữ (Postgres), hạn mức, cache, thống kê (stats.ts), dọn dữ liệu (prune.ts)
+  src/config/               env.ts (kiểm tra biến môi trường), model-prices.ts (bảng giá ước tính)
   drizzle/                  migration SQL
 apps/web/            Next.js 16 (App Router), Tailwind 4, shadcn/ui
   src/app/api/[...path]/    BFF: chuyển request sang api, gắn khóa dịch vụ ở phía server
+  src/app/admin/ai/         trang thống kê (mật khẩu, gọi /admin/cv-ai/stats ở phía server)
   src/components/editor/    trình soạn CV (tab, form, lưu bản nháp)
   src/components/cv-ai/     component AI chép sang dự án khác được (xem INTEGRATION.md §7)
   src/components/preview/   bản xem trước A4 với 4 mẫu, dùng cho cả Xuất PDF
@@ -165,7 +265,7 @@ fixtures/cv-samples/ CV giả (PDF, DOCX, TXT, PNG, JPG) và đáp án, dùng ch
 scripts/             build-fixtures.mjs (sinh lại fixtures)
 docker/              script khởi tạo Postgres (tạo database test)
 e2e/                 E2E trình duyệt (Chrome DevTools Protocol), ảnh chụp ở e2e/output/
-docs/cv-assist/      SPEC, PLAN, INTEGRATION
+docs/cv-assist/      SPEC, PLAN, INTEGRATION, GO-LIVE, openapi.json
 ```
 
 ## Ghi chú phiên bản

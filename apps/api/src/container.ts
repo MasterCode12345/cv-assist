@@ -4,11 +4,13 @@ import type { Env } from './config/env.js';
 import { createDatabase, type Database } from './db/client.js';
 import type { Logger } from './lib/logger.js';
 import { createPgStores } from './services/pg-stores.js';
+import { createPgStatsStore, type StatsStore } from './services/stats.js';
 import type { Stores } from './services/stores.js';
 
 export interface Container {
   database: Database;
   stores: Stores;
+  stats: StatsStore;
   ai: AiGateway | null;
 }
 
@@ -18,6 +20,7 @@ export function createContainer(env: Env, logger: Logger): Container {
   return {
     database,
     stores: createPgStores(database.db),
+    stats: createPgStatsStore(database.db),
     ai: env.CV_AI_ENABLED ? createAiGateway(createModelRegistry(env), { logger }) : null,
   };
 }

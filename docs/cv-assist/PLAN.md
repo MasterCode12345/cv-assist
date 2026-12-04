@@ -24,8 +24,8 @@
 - [x] Phase 2: AI hỗ trợ tạo CV (/draft, /summary, /rewrite-bullets và UI gợi ý) (xong 2026-12-03, commit `12f1faa`)
 - [x] Phase 2.1: sửa chất lượng nội dung AI theo smoke thật, vài điểm giao diện, đưa E2E vào repo (xong 2026-12-03, commit `78072d0`)
 - [x] Phase 3: Up CV có sẵn bằng LLM (/parse, fixtures, màn xem lại; lỗi a, b, c), kèm 4 sửa giao diện (xong 2026-12-03, commit `973942d`)
-- [x] Phase 4: Kiểm tra CV và ngôn ngữ CV (điểm bằng code, /review, công tắc vi/en; lỗi d, e), kèm 2 việc tồn đọng (xong 2026-12-03, chờ commit)
-- [ ] Phase 5: đo lường, eval, tài liệu bàn giao
+- [x] Phase 4: Kiểm tra CV và ngôn ngữ CV (điểm bằng code, /review, công tắc vi/en; lỗi d, e), kèm 2 việc tồn đọng và 4 chỉnh sửa sau duyệt (xong 2026-12-04, commit `54a5633`)
+- [x] Phase 5: đo lường, quyền riêng tư, tài liệu bàn giao (thống kê `/admin/ai`, `db:prune`, README, INTEGRATION, GO-LIVE) (xong 2026-12-04)
 - [ ] Phase 6 (sau): so CV với JD
 
 ## Việc tồn đọng
@@ -477,7 +477,7 @@ Bản MVP chưa dùng tới extension `vector`; Phase 6 sẽ cân nhắc.
 | `/tao-cv/ai` | Chọn mẫu (4 thẻ có ảnh minh họa), Ngành nghề, Chuyên môn, Năm kinh nghiệm, rồi nút "Tiếp tục với AI". |
 | `/tao-cv/soan/[draftId]` | Trình soạn: 10 tab, form bên trái, xem trước trực tiếp bên phải. Thanh trên cùng có Ngôn ngữ CV, "Up CV có sẵn", "Lưu bản nháp", "Xuất PDF". |
 | *(không cần route riêng)* | "Xuất PDF" gọi `window.print()` ngay tại trình soạn; một vùng chỉ hiện khi in chứa bản A4 thật (Q6, đổi lúc làm Phase 0). |
-| `/admin/cv-ai` | Thống kê (Phase 5), bảo vệ bằng mật khẩu. |
+| `/admin/ai` | Thống kê sử dụng AI (Phase 5): hỏi mật khẩu `ADMIN_PASSWORD`, số liệu lấy từ api ở phía server bằng `CV_ADMIN_KEY` (đổi từ `/admin/cv-ai` lúc làm Phase 5). |
 
 - Danh mục Ngành nghề, Chuyên môn và Năm kinh nghiệm dùng dữ liệu tĩnh trong `apps/web/src/data/` (xem Q8).
 - Có 4 mẫu CV. "Tiêu chuẩn ATS" là bố cục 1 cột chữ thuần. "Hiện đại" và "Sáng tạo" là bố cục 2 cột. Font Be Vietnam Pro qua `next/font` (có bộ chữ tiếng Việt).
@@ -549,10 +549,14 @@ ANTHROPIC_API_KEY=
 CV_AI_DAILY_LIMIT_PER_USER=30
 CV_AI_CACHE_TTL_DAYS=30
 CV_AI_PARSE_MAX_PAGES=5
+CV_AI_LOG_RETENTION_DAYS=90       # Phase 5: giữ cv_ai_requests, cv_ai_feedback (npm run db:prune)
+CV_DRAFT_RETENTION_DAYS=30        # Phase 5: giữ cv_drafts của bản demo
+CV_AI_FREE_TIER=false             # true khi dùng key miễn phí: cảnh báo "không tải CV thật"
+CV_ADMIN_KEY=                     # Phase 5: khóa cho /admin/* (x-admin-key), khác khóa dịch vụ; api và web
 # --- apps/web ---
 WEB_PORT=3001
 CV_AI_API_URL=http://localhost:4000
-ADMIN_PASSWORD=                   # Phase 5, bảo vệ /admin/cv-ai
+ADMIN_PASSWORD=                   # Phase 5, mật khẩu trang /admin/ai
 ```
 
 ---
@@ -570,7 +574,7 @@ cv-assist/
 │  ├─ SPEC.md  PLAN.md
 │  ├─ INTEGRATION.md        # tạo ở Phase 1, cập nhật mỗi phase
 │  ├─ openapi.json          # sinh tự động
-│  └─ queries.sql           # Phase 5
+│  └─ GO-LIVE.md            # Phase 5: checklist trước khi chạy thật
 ├─ fixtures/cv-samples/     # Phase 3
 │  ├─ README.md             # bảng: mẫu nào tái hiện lỗi nào
 │  ├─ src/*.html            # nguồn để sinh PDF/PNG/DOCX
@@ -594,22 +598,22 @@ cv-assist/
 │     ├─ middleware/  request-id.ts  auth.ts  ai-enabled.ts  validate.ts  error-handler.ts
 │     ├─ lib/      logger.ts  errors.ts  hash.ts  time.ts
 │     ├─ ai/       providers.ts  run.ts
-│     ├─ services/ rate-limit.ts  cache.ts  request-log.ts
+│     ├─ services/ rate-limit.ts  cache.ts  request-log.ts  stats.ts  prune.ts (Phase 5)
 │     ├─ prompts/  version.ts  CHANGELOG.md  prompts.lock.json  shared/{rules,style-vi,data-block}.ts
 │     │            skills|improve-text|draft|summary|rewrite-bullets|parse|review.prompt.ts
 │     ├─ features/ skills/  improve-text/  draft/  summary/  rewrite-bullets/  feedback/  drafts/
 │     │            parse/  (route, file-type, extract, postprocess, cross-check)
 │     │            review/ (route, scoring, action-verbs)
-│     │            admin/  (Phase 5)
+│     │            admin.ts (Phase 5: GET /admin/cv-ai/stats)
 │     ├─ openapi/document.ts
-│     └─ scripts/  check-provider.ts  generate-openapi.ts  eval-cv-ai.ts (Phase 5)
+│     └─ scripts/  check-provider.ts  generate-openapi.ts  eval-cv-ai.ts  prune-db.ts (Phase 5)
 │  └─ test/        helpers (mock model, test db, app factory) + *.test.ts
 └─ apps/web/
    ├─ package.json  next.config.ts  tsconfig.json  components.json  postcss.config.mjs
    └─ src/
       ├─ app/  layout.tsx  globals.css (theme xanh lá)  page.tsx
       │        tao-cv/page.tsx  tao-cv/ai/page.tsx  tao-cv/soan/[draftId]/page.tsx  tao-cv/soan/[draftId]/in/page.tsx
-      │        api/[...path]/route.ts (BFF)  admin/cv-ai/page.tsx (Phase 5)
+      │        api/[...path]/route.ts (BFF)  admin/ai/{page.tsx, dang-nhap, dang-xuat} (Phase 5)
       ├─ components/ui/        # sinh bằng shadcn
       ├─ components/editor/    # tab, form từng mục, CvPreview, 4 template
       ├─ components/cv-ai/     # component AI dùng lại được, kèm README
@@ -910,15 +914,33 @@ Cổng kiểm tra cuối mỗi phase: `npm run db:up && npm run check` phải qu
   - Lần 2 (22477 ms, token vào 1303 / ra 433): **5 góp ý, đạt 7/7**: đúng ô, không trỏ vào thông tin cá nhân, không có số ngoài CV (dùng `[X%]`, `[số lượng]`, `[số khách hàng]`), lời góp ý tiếng Việt, câu ví dụ tiếng Việt, không chấm điểm, không nhắc thông tin cá nhân. Code không phải sửa gì.
 - **Tự kiểm tra:** xem README, mục "Kiểm tra trên trình duyệt".
 
-### Phase 5: đo lường, eval, tài liệu bàn giao
+### Phase 5: đo lường, quyền riêng tư, tài liệu bàn giao
 
-- [ ] `docs/cv-assist/queries.sql` gồm: số lượt theo tính năng và theo ngày, tỉ lệ lỗi, độ trễ p50/p95, số token, chi phí ước tính, tỉ lệ gợi ý được dùng, tỉ lệ trúng cache.
-- [ ] `GET /api/cv-ai/admin/stats` và trang `/admin/cv-ai` (Basic Auth bằng `ADMIN_PASSWORD`). Bảng giá theo model nằm trong `config/model-prices.ts`, điền tay theo trang giá của provider; model chưa có giá thì hiện "chưa có giá".
-- [x] `npm run eval:cv-ai` (**làm sớm ở Phase 3**; kết quả ghi ở Phase 3):
-  - không có API key thì in thông báo rồi thoát;
-  - có key thì gọi service parse trực tiếp trên mọi fixture và in độ chính xác theo từng trường;
-  - email, SĐT, ngày tháng và ngôn ngữ so khớp chính xác; các trường chữ so bằng F1 theo token (≥ 0.8 là đúng); các mảng ghép mục theo tên công ty hoặc tên trường rồi so từng trường.
-- [ ] README của module; hoàn chỉnh `INTEGRATION.md` (bảng "bước trong luồng của vnejob ↔ API", bảng map dữ liệu để team vnejob điền cột model của họ, cách chép component AI, mã lỗi, hạn mức, những gì được gửi cho LLM); `openapi.json` bản cuối.
+- [x] **Thống kê sử dụng (api):** `GET /admin/cv-ai/stats?from=&to=&feature=` (`features/admin.ts`, `services/stats.ts`, schema `AdminStatsResponseSchema` trong `cv-schema/api/admin.ts`).
+  - Khóa riêng `CV_ADMIN_KEY` qua header `x-admin-key` (≥ 24 ký tự, env kiểm tra phải khác khóa dịch vụ). `/admin/*` mount trước `requireApiKey`, không nhận khóa dịch vụ; khóa quản trị không mở được `/api/*` hay `/health`. Chưa đặt khóa thì `404`. Trả `cache-control: no-store`.
+  - Ngày theo giờ Việt Nam; mặc định 7 ngày gần nhất, tối đa 366 ngày; điền đủ mọi ngày trong khoảng (kể cả ngày 0 request).
+  - Chỉ số: request theo ngày × tính năng; số `x-user-id` khác nhau mỗi ngày; tỉ lệ lỗi và lỗi theo `error_code`; tỉ lệ chuyển model dự phòng; số lần bị chặn vì hết lượt; p50/p95 (request gọi model thành công); token vào/ra; chi phí **ước tính**; tỉ lệ trúng cache `/skills`; tỉ lệ bấm "Dùng" theo tính năng. Định nghĩa từng chỉ số ở đầu `services/stats.ts`. Tỉ lệ là `null` khi chưa có dữ liệu.
+  - SQL thô qua drizzle (`GROUPING SETS`, `percentile_cont … FILTER`), 5 truy vấn chạy song song; phần tính tỉ lệ, chi phí, điền ngày là hàm thuần `buildAdminStats` (test không cần DB).
+  - Bảng giá `config/model-prices.ts` (gemini-3.5-flash-lite: 0,30 / 2,50 USD mỗi 1 triệu token vào/ra, token thinking tính như token ra; đối chiếu ai.google.dev/gemini-api/docs/pricing ngày 2026-12-04). Model chưa có giá được liệt kê riêng, không tính vào tổng.
+- [x] **Trang `/admin/ai` (web):** mật khẩu `ADMIN_PASSWORD` (≥ 8 ký tự), phiên là cookie httpOnly ký HMAC (`cv_admin_session`, path `/admin`, sameSite strict, 8 giờ); sai mật khẩu chờ 800 ms. Server component gọi api bằng `CV_ADMIN_KEY`, khóa không xuống trình duyệt; `noindex`. Bộ lọc là form GET (từ ngày, đến ngày, tính năng). 10 ô số liệu; biểu đồ cột request mỗi ngày (một màu, rê chuột hoặc Tab để xem chi tiết theo tính năng); bảng theo ngày, theo tính năng, theo mã lỗi, theo model; ghi chú "Chi phí là ước tính… Giá có thể thay đổi".
+- [x] **Giữ dữ liệu:** `CV_AI_LOG_RETENTION_DAYS` (mặc định 90) cho `cv_ai_requests`, `cv_ai_feedback`; `CV_DRAFT_RETENTION_DAYS` (mặc định 30, tính từ `updated_at`) cho `cv_drafts`. `npm run db:prune [-- --dry-run]` (`services/prune.ts`, `scripts/prune-db.ts`): một transaction, in số dòng đã xóa, lỗi chỉ in tên/mã lỗi. README mục "Giữ và xóa dữ liệu" có ví dụ cron, Kubernetes CronJob, systemd timer.
+- [x] **Tài liệu:** README (module làm được gì, cài đặt, bảng biến môi trường, đổi model hoặc provider, eval, smoke, e2e, trang thống kê, giữ dữ liệu); `INTEGRATION.md` bản hoàn chỉnh (bước trong luồng của vnejob ↔ endpoint, xác thực và xoay vòng khóa, thống kê, bảng map `CvSchema` ↔ vnejob để team vnejob điền, hàm dùng lại trong cv-schema, thời gian giữ dữ liệu); `GO-LIVE.md` (key trả phí và ngân sách, xóa key thử, `CV_AI_FREE_TIER=false`, probe/smoke/eval lại, eval CV thật đã ẩn danh, pháp lý, vận hành, công tắc `CV_AI_ENABLED=false`); `openapi.json` có `/admin/cv-ai/stats` và scheme `adminKey`.
+- [x] **Sau khi duyệt: loại dữ liệu thử nghiệm khỏi thống kê.** Cột mới `cv_ai_requests.is_test` (migration `0002_request_is_test`, đã được đồng ý thêm cột), ghi lúc insert: `true` khi api chạy provider `mock` hoặc `x-user-id` bắt đầu bằng `smoke-`, `eval-`, `e2e-` (`TEST_USER_ID_PREFIXES`, `isTestUserId` trong cv-schema), nên nhận ra cả request hết lượt hay lỗi validate chưa có provider/model. Migration đánh dấu lại dữ liệu cũ theo provider, model `mock-*` và tiền tố id (database dev: cả 264 dòng cũ đều là thử nghiệm). Thống kê mặc định bỏ các dòng này ở mọi số liệu, kể cả tỉ lệ "Dùng"; `includeTest=true` để gồm cả; response có `testData {included, requests}`. Trang `/admin/ai` có ô "Gồm cả dữ liệu thử nghiệm" (mặc định tắt) và dòng "đã loại N request thử nghiệm". Bản demo nhận cookie người dùng `e2e-<uuid>`; E2E đặt cookie này khi mở trình duyệt.
+- [x] Index `cv_ai_requests(created_at)`: chưa thêm; ghi vào `GO-LIVE.md` mục 6 là việc cần làm khi dữ liệu thật lớn lên, kèm câu lệnh migration (và `CREATE INDEX CONCURRENTLY` chạy tay trước).
+- [x] `npm run eval:cv-ai` (làm sớm ở Phase 3, kết quả ghi ở Phase 3). Phase 5 thêm `--dir=<thư mục ngoài repo>` cho bước eval CV thật ở GO-LIVE; script từ chối thư mục nằm trong repo.
+- **Khác plan:**
+  - Endpoint `GET /admin/cv-ai/stats` với khóa `x-admin-key` riêng thay cho `GET /api/cv-ai/admin/stats` + Basic Auth (theo yêu cầu Phase 5: khóa quản trị khác khóa dịch vụ). Trang là `/admin/ai` với form mật khẩu và cookie thay cho Basic Auth.
+  - Không làm README riêng trong `components/cv-ai/`: hướng dẫn chép component nằm ở `INTEGRATION.md` §7 (một chỗ duy nhất để cập nhật).
+  - Không tạo `docs/cv-assist/queries.sql`: truy vấn nằm trong `services/stats.ts`, có test tích hợp trên Postgres thật.
+  - `db:prune` xóa thêm `cv_ai_usage_daily` (bộ đếm lượt, cùng hạn với log) và cache `/skills` đã hết hạn. Feedback của request bị xóa cũng bị xóa theo.
+  - Chỉ thêm một cột (`is_test`, đã được đồng ý); không thêm index (xem GO-LIVE).
+- **Test** (`npm run check`: package 275, api unit 275, tích hợp 19):
+  - unit (25): chọn khoảng ngày (mặc định, chỉ có `from`, đảo ngược, quá 366 ngày); `buildAdminStats` (tỉ lệ, điền ngày, sắp xếp lỗi, cache, feedback, chi phí với model chưa có giá, không có dữ liệu thì tỉ lệ `null`); `estimateCostUsd`; route (200 kèm `no-store`; 401 khi thiếu khóa, sai khóa, dùng khóa dịch vụ; khóa quản trị không mở `/health`; 404 khi chưa đặt khóa; 400 khi query sai; log không chứa khóa); env (mặc định, độ dài, khóa quản trị trùng khóa dịch vụ bị từ chối mà không in giá trị; số ngày giữ là số nguyên);
+  - dữ liệu thử nghiệm (7): `isTestUserId`; provider thật thì người dùng thường là dữ liệu thật, còn `e2e-` trúng cache và `smoke-` lỗi validate là thử nghiệm; provider mock thì mọi dòng là thử nghiệm kể cả hết lượt và lỗi validate chưa có provider; route truyền `includeTest`, `includeTest=1` → 400; `testData` trong response;
+  - tích hợp (7): gồm và không gồm dữ liệu thử nghiệm (request, người dùng, lỗi, model, feedback, lọc theo tính năng); thống kê trên Postgres thật với mốc nửa đêm giờ Việt Nam, lọc theo tính năng, khoảng không có dữ liệu; prune dry-run không xóa gì, prune thật giữ dữ liệu còn hạn và chạy lại không xóa thêm, hạn ngắn hơn xóa nhiều hơn.
+- **E2E** (`npm run e2e`, provider giả): **119 kiểm tra đạt**, 0 lỗi và 0 cảnh báo console. Bước 12 `/admin/ai`: form mật khẩu và `noindex`; sai mật khẩu báo lỗi; đúng mật khẩu mặc định không gồm dữ liệu thử nghiệm ("đã loại N request thử nghiệm"), tick "Gồm cả dữ liệu thử nghiệm" thì tổng = dữ liệu thật + N; thấy số liệu, 7 cột biểu đồ, định dạng ô số liệu, ghi chú chi phí ước tính; HTML không chứa khóa hay mật khẩu, cookie httpOnly; tooltip khi rê chuột; lọc "Góp ý CV" chỉ còn một dòng; 390px không tràn ngang; đăng xuất.
+- **Smoke thật:** không cần (phase này không đổi prompt hay cách gọi model).
+- **Tự kiểm tra:** xem README, mục "Trang thống kê `/admin/ai`" và "Giữ và xóa dữ liệu".
 
 ### Phase 6 (sau): so CV với JD
 

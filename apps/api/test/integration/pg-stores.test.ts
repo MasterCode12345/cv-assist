@@ -31,6 +31,7 @@ const requestRow = (overrides: Partial<AiRequestRow> = {}): AiRequestRow => ({
   latencyMs: 800,
   status: 'success',
   errorCode: null,
+  isTest: false,
   ...overrides,
 });
 

@@ -15,8 +15,8 @@ function loadEnvOrExit(): Env {
 
 const env = loadEnvOrExit();
 const logger = createLogger();
-const { database, stores, ai } = createContainer(env, logger);
-const app = createApp({ env, logger, stores, ai, checkDb: () => database.ping() });
+const { database, stores, stats, ai } = createContainer(env, logger);
+const app = createApp({ env, logger, stores, stats, ai, checkDb: () => database.ping() });
 
 const server = app.listen(env.API_PORT, () => {
   logger.info('server_started', {

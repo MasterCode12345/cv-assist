@@ -1,11 +1,16 @@
 /**
- * npm run eval:cv-ai [-- --only=vi-2cot-marketing,en-sales]
+ * npm run eval:cv-ai [-- --only=vi-2cot-marketing,en-sales] [--dir=/duong/dan/ngoai/repo]
  *
  * Đo độ chính xác của /parse: gửi từng CV GIẢ trong fixtures/cv-samples qua đúng endpoint
  * /api/cv-ai/parse (model THẬT theo .env) rồi so từng trường với đáp án `<tên>.expected.json`.
  * Mỗi file = 1 lượt gọi model (8 file = 8 lượt). Key miễn phí chỉ có khoảng 20 lượt/ngày cho mỗi
  * model: dùng --only để chạy lại đúng file cần xem. Cần: key trong .env, `npm run db:up`,
- * `npm run db:migrate`. CHỈ dùng file trong fixtures (dữ liệu giả), không bao giờ dùng CV thật.
+ * `npm run db:migrate`. Mặc định CHỈ dùng file trong fixtures (dữ liệu giả).
+ *
+ * --dir: chạy trên bộ CV khác cùng định dạng (`<tên>.expected.json` + file CV). Chỉ dùng cho bước
+ * go-live: CV thật ĐÃ ẨN DANH, có đồng ý của chủ CV, với key TRẢ PHÍ (docs/cv-assist/GO-LIVE.md).
+ * Thư mục phải nằm NGOÀI repo để không lỡ commit; script từ chối thư mục trong repo.
+ * Kết quả in ra terminal có giá trị từng trường: không dán ra kênh chung.
  *
  * Cách chấm:
  * - email, SĐT, ngày sinh, ngày bắt đầu/kết thúc, ngôn ngữ: phải khớp đúng.
@@ -19,6 +24,8 @@
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ParseResponseSchema, type ErrorResponse, type ParseResponse } from '@cv-assist/cv-schema';
 import { inArray } from 'drizzle-orm';
 import { createApp } from '../app.js';
@@ -56,7 +63,21 @@ interface Expected {
   mustNotContain: string[];
 }
 
-const FIXTURES = new URL('../../../../fixtures/cv-samples/', import.meta.url);
+const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
+const dirArg = process.argv.find((a) => a.startsWith('--dir='))?.slice('--dir='.length);
+/** Thư mục --dir ngoài repo (npm -w chạy trong apps/api nên tính đường dẫn từ INIT_CWD). */
+function externalDir(dir: string): URL {
+  const abs = resolve(process.env.INIT_CWD ?? process.cwd(), dir);
+  const rel = relative(REPO_ROOT, abs);
+  if (rel === '' || (!rel.startsWith('..') && !rel.startsWith(sep) && !/^[A-Za-z]:/.test(rel))) {
+    console.error('--dir phải nằm NGOÀI repo cv-assist (để không lỡ commit CV thật).');
+    process.exit(1);
+  }
+  return pathToFileURL(abs.endsWith(sep) ? abs : abs + sep);
+}
+const FIXTURES = dirArg
+  ? externalDir(dirArg)
+  : new URL('../../../../fixtures/cv-samples/', import.meta.url);
 const MIME: Record<string, string> = {
   pdf: 'application/pdf',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -304,7 +325,7 @@ const all = readdirSync(FIXTURES)
 const names = onlyArg ? onlyArg.split(',').map((s) => s.trim()) : all;
 const unknown = names.filter((n) => !all.includes(n));
 if (unknown.length) {
-  console.error(`Không có fixture: ${unknown.join(', ')}. Có: ${all.join(', ')}`);
+  console.error(`Không có file: ${unknown.join(', ')}. Có: ${all.join(', ') || '(trống)'}`);
   process.exit(1);
 }
 
@@ -331,7 +352,7 @@ let calls = 0;
 let failedCalls = 0;
 
 line(
-  `eval:cv-ai · provider ${env.CV_AI_PROVIDER} · model ${env.CV_AI_MODEL} · ${names.length} file (${names.length} lượt gọi model)`,
+  `eval:cv-ai · provider ${env.CV_AI_PROVIDER} · model ${env.CV_AI_MODEL} · ${names.length} file (${names.length} lượt gọi model)${dirArg ? ' · bộ CV ngoài repo (--dir)' : ''}`,
 );
 try {
   for (const name of names) {

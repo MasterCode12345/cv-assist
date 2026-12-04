@@ -12,10 +12,11 @@ import { randomUUID } from 'node:crypto';
 export const DEMO_USER_COOKIE = 'cv_demo_uid';
 export const DEMO_USER_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** UUID; tiền tố `e2e-` dành cho kịch bản E2E (thống kê coi là dữ liệu thử nghiệm). */
+const DEMO_USER_ID = /^(?:e2e-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function isValidDemoUserId(value: string | undefined): value is string {
-  return typeof value === 'string' && UUID.test(value);
+  return typeof value === 'string' && DEMO_USER_ID.test(value);
 }
 
 export function newDemoUserId(): string {

@@ -26,6 +26,7 @@
     "db:down": "docker compose down",
     "db:generate": "npm run db:generate -w @cv-assist/api",
     "db:migrate": "npm run db:migrate -w @cv-assist/api",
+    "db:prune": "npm run build:schema && npm run db:prune -w @cv-assist/api --",
     "smoke:cv-ai": "npm run build:schema && npm run smoke:cv-ai -w @cv-assist/api --",
     "eval:cv-ai": "npm run build:schema && npm run eval:cv-ai -w @cv-assist/api --",
     "cv-ai:check": "npm run build:schema && npm run cv-ai:check -w @cv-assist/api",
